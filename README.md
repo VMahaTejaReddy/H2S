@@ -179,3 +179,9 @@ Zero horizontal overflow, keyboard skip-link support, and accessible focus indic
 4. **Live Gemini Endpoint Not Verified**: Offline mode (`off`), mocked HTTP 200 JSON/text parsing, and failure/fallback modes are tested (`22` passing tests), while live requests against Google's production Gemini endpoint have not been executed in this release.
 5. **OpenStreetMap Tile Connectivity**: Base map street tiles require internet access to `tile.openstreetmap.org`; when offline, Leaflet falls back to the dark coordinate canvas while all vector overlays remain operational.
 6. **In-Memory Gemini Cache**: `GeminiGateway` caches prompt hashes in process memory (cleared on backend restart).
+
+---
+
+## J. License
+
+Released under the [MIT License](LICENSE).
