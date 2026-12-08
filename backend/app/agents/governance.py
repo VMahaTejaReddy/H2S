@@ -13,6 +13,10 @@ from app.core.gemini_gateway import GeminiGateway
 from app.db.database import DatabaseManager, utc_now_iso
 
 
+class ConflictStateError(Exception):
+    """Raised when an approval or dispatch state transition is invalid."""
+
+
 class HumanApprovalGateAgent(BaseAgent):
     """15. Mandatory policy gate requiring human decision prior to dispatch execution."""
 
@@ -48,13 +52,30 @@ class HumanApprovalGateAgent(BaseAgent):
                         (app_row["dispatch_id"],),
                     )
                 ).fetchone()
+                disp_status = disp_row["status"] if disp_row else "UNKNOWN"
+                if app_row["status"] != normalized:
+                    raise ConflictStateError(
+                        f"Approval {approval_id} is already {app_row['status']}; cannot transition to {normalized}"
+                    )
                 return {
                     "approval_id": approval_id,
                     "status": app_row["status"],
                     "dispatch_id": app_row["dispatch_id"],
-                    "dispatch_status": disp_row["status"] if disp_row else "UNKNOWN",
+                    "dispatch_status": disp_status,
                     "already_decided": True,
                 }
+
+            disp = await (
+                await conn.execute(
+                    "SELECT * FROM dispatches WHERE id = ?", (app_row["dispatch_id"],)
+                )
+            ).fetchone()
+            if disp is None:
+                raise KeyError(f"Linked dispatch {app_row['dispatch_id']} missing")
+            if disp["status"] != "AWAITING_APPROVAL":
+                raise ConflictStateError(
+                    f"Dispatch {disp['id']} is in status {disp['status']} and cannot be decided"
+                )
 
             now = utc_now_iso()
             await conn.execute(
@@ -65,14 +86,6 @@ class HumanApprovalGateAgent(BaseAgent):
                 """,
                 (normalized, operator_name[:80], note[:300], now, approval_id),
             )
-
-            disp = await (
-                await conn.execute(
-                    "SELECT * FROM dispatches WHERE id = ?", (app_row["dispatch_id"],)
-                )
-            ).fetchone()
-            if disp is None:
-                raise KeyError(f"Linked dispatch {app_row['dispatch_id']} missing")
 
             if normalized == "APPROVED":
                 new_disp_status = "EN_ROUTE"

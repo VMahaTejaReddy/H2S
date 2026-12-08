@@ -68,7 +68,19 @@ class ResourceAllocationAgent(BaseAgent):
             if alloc_qty <= 0:
                 continue
 
-            idem_key = f"alloc:{message.scenario_id}:{inc['id']}:{chosen['depot_node_id']}:{inc['needed_sku']}"
+            async with self.db.connect() as conn:
+                prior_cnt = (
+                    await (
+                        await conn.execute(
+                            "SELECT COUNT(*) FROM allocations WHERE incident_id = ?",
+                            (inc["id"],),
+                        )
+                    ).fetchone()
+                )[0]
+            idem_key = (
+                f"alloc:{message.scenario_id}:{inc['id']}:"
+                f"{chosen['depot_node_id']}:{inc['needed_sku']}:v{prior_cnt}"
+            )
             res = await self.inventory_agent.reserve_stock(
                 scenario_id=message.scenario_id,
                 incident_id=inc["id"],

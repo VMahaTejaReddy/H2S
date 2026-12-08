@@ -30,6 +30,8 @@ class InventoryLedgerAgent(BaseAgent):
         trace_id: str,
     ) -> dict[str, Any]:
         """Atomically reserve inventory once per idempotency_key."""
+        if quantity <= 0:
+            raise ValueError("Reservation quantity must be positive")
 
         async def _tx(conn):  # type: ignore[no-untyped-def]
             row = await (
@@ -104,6 +106,11 @@ class InventoryLedgerAgent(BaseAgent):
                 return {"released": False, "reason": "Allocation not found"}
             if alloc["status"] == "RELEASED":
                 return {"released": True, "allocation_id": allocation_id, "already_released": True}
+            if alloc["status"] != "RESERVED":
+                return {
+                    "released": False,
+                    "reason": f"Cannot release allocation in status {alloc['status']}",
+                }
 
             qty = int(alloc["quantity"])
             await conn.execute(

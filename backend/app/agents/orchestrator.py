@@ -162,6 +162,7 @@ class SwarmOrchestratorAgent(BaseAgent):
             )
             stages_executed.append("11.ResourceAllocationAgent")
             plans = (alloc_res.output if alloc_res else {}).get("plans", [])
+            staged_alloc_ids: set[str] = set()
             if plans and "12.FleetAssignmentAgent" in self.agents:
                 fleet_res = await self._invoke(
                     "12.FleetAssignmentAgent",
@@ -201,6 +202,7 @@ class SwarmOrchestratorAgent(BaseAgent):
                         )
                         stages_executed.append("14.DispatchExecutionAgent")
                         staged = (disp_res.output if disp_res else {}).get("staged_dispatches", [])
+                        staged_alloc_ids = {str(op["allocation_id"]) for op in staged}
                         if staged and "15.HumanApprovalGateAgent" in self.agents:
                             gate_res = await self._invoke(
                                 "15.HumanApprovalGateAgent",
@@ -218,6 +220,34 @@ class SwarmOrchestratorAgent(BaseAgent):
                                     payload={"approvals": approvals},
                                 )
                                 stages_executed.append("17.ResponderCommsAgent")
+
+            # Roll back any orphaned reservations when no vehicle or flood-safe route was available
+            for plan in plans:
+                alloc_id = str(plan["allocation_id"])
+                if alloc_id in staged_alloc_ids:
+                    continue
+                await self._invoke(
+                    "06.InventoryLedgerAgent",
+                    scenario_id=scenario_id,
+                    trace_id=trace_id,
+                    payload={"action": "RELEASE", "allocation_id": alloc_id},
+                )
+                async with self.db.transaction() as conn:
+                    await conn.execute(
+                        "UPDATE incidents SET status = 'TRIAGED' WHERE id = ? AND status = 'ALLOCATED'",
+                        (plan["incident_id"],),
+                    )
+                await self.write_audit(
+                    scenario_id=scenario_id,
+                    trace_id=trace_id,
+                    action="ALLOCATION_ROLLED_BACK",
+                    entity_type="allocation",
+                    entity_id=alloc_id,
+                    details={
+                        "incident_id": plan["incident_id"],
+                        "reason": "No feasible vehicle or flood-safe route available",
+                    },
+                )
 
         if trigger == "TICK" and "14.DispatchExecutionAgent" in self.agents:
             prog_res = await self._invoke(

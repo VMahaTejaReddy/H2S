@@ -75,11 +75,15 @@ class DatabaseManager:
         """Run a transactional operation once per idempotency_key and return stored result."""
         async with self.transaction() as conn:
             cursor = await conn.execute(
-                "SELECT response_json FROM idempotency_records WHERE idempotency_key = ?",
+                "SELECT operation_type, response_json FROM idempotency_records WHERE idempotency_key = ?",
                 (idempotency_key,),
             )
             existing = await cursor.fetchone()
             if existing is not None:
+                if existing["operation_type"] != operation_type:
+                    raise ValueError(
+                        f"Idempotency key already used for {existing['operation_type']}, not {operation_type}"
+                    )
                 return json.loads(existing["response_json"])
 
             result = await fn(conn)
