@@ -346,6 +346,7 @@ class ResponderCommsAgent(BaseAgent):
 
         total_tokens = 0
         final_mode = ExecutionMode.DETERMINISTIC
+        fallback_reason: str | None = None
         updated = 0
 
         for app in approvals:
@@ -377,11 +378,12 @@ class ResponderCommsAgent(BaseAgent):
                     scenario_llm_mode=llm_mode,
                 )
                 if gem_text:
-                    brief = gem_text
+                    brief = gem_text[:600]
                     total_tokens += tok
                     final_mode = ExecutionMode.GEMINI
                 else:
                     final_mode = ExecutionMode.GEMINI_FALLBACK
+                    fallback_reason = self.gemini.last_error or "GEMINI_UNAVAILABLE"
 
             async with self.db.transaction() as conn:
                 await conn.execute(
@@ -395,9 +397,10 @@ class ResponderCommsAgent(BaseAgent):
                     )
             updated += 1
 
+        fb_note = f" [fallback={fallback_reason}]" if fallback_reason else ""
         return AgentResult(
-            output={"briefs_generated": updated},
-            summary=f"Generated {updated} operator approval brief(s)",
+            output={"briefs_generated": updated, "fallback_reason": fallback_reason},
+            summary=f"Generated {updated} operator approval brief(s){fb_note}",
             execution_mode=final_mode,
             tokens_used=total_tokens,
         )

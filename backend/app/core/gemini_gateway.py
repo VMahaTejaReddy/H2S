@@ -1,14 +1,17 @@
-"""Optional Google Gemini API free-tier gateway with cache, token cap, and fallback."""
+"""Optional Google Gemini API free-tier gateway with header auth, cache, and safe fallback."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any
 
 import httpx
 
 from app.config import Settings
+
+logger = logging.getLogger("flood_swarm.gemini")
 
 
 class GeminiGateway:
@@ -19,6 +22,7 @@ class GeminiGateway:
         self.max_session_tokens = max_session_tokens
         self.tokens_used = 0
         self.consecutive_failures = 0
+        self.last_error: str | None = None
         self._cache: dict[str, dict[str, Any]] = {}
 
     @property
@@ -30,6 +34,64 @@ class GeminiGateway:
             and self.consecutive_failures < 3
         )
 
+    async def _post_generate_content(
+        self,
+        *,
+        system_instruction: str,
+        user_content: str,
+        generation_config: dict[str, Any],
+    ) -> tuple[str | None, int]:
+        """Execute a single-shot Gemini generateContent call without exposing keys in URLs."""
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.settings.gemini_model}:generateContent"
+        )
+        body = {
+            "system_instruction": {"parts": [{"text": system_instruction}]},
+            "contents": [{"parts": [{"text": user_content}]}],
+            "generationConfig": generation_config,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": self.settings.gemini_api_key},
+                    json=body,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+
+            if not isinstance(data, dict):
+                raise ValueError("Unexpected non-object Gemini response")
+
+            candidates = data.get("candidates")
+            if not isinstance(candidates, list) or not candidates:
+                raise ValueError("Missing candidates in Gemini response")
+
+            parts = candidates[0].get("content", {}).get("parts", [])
+            if not isinstance(parts, list) or not parts:
+                raise ValueError("Missing content parts in Gemini response")
+
+            text = str(parts[0].get("text", "")).strip()
+            if not text:
+                raise ValueError("Empty text in Gemini response")
+
+            tokens = int(data.get("usageMetadata", {}).get("totalTokenCount", 0))
+            self.tokens_used += max(0, tokens)
+            self.consecutive_failures = 0
+            self.last_error = None
+            return text, max(0, tokens)
+        except httpx.HTTPStatusError as exc:
+            self.consecutive_failures += 1
+            self.last_error = f"HTTP_{exc.response.status_code}"
+            logger.warning("Gemini request failed with status=%s", exc.response.status_code)
+            return None, 0
+        except Exception as exc:
+            self.consecutive_failures += 1
+            self.last_error = type(exc).__name__
+            logger.warning("Gemini request failed with %s", self.last_error)
+            return None, 0
+
     async def generate_json(
         self,
         *,
@@ -37,7 +99,7 @@ class GeminiGateway:
         user_content: str,
         scenario_llm_mode: str,
     ) -> tuple[dict[str, Any] | None, int]:
-        """Call Gemini for structured JSON; returns (parsed_json_or_none, tokens_used)."""
+        """Call Gemini for structured JSON; returns (parsed_dict_or_none, tokens_used)."""
         if scenario_llm_mode != "gemini" or not self.is_ready:
             return None, 0
 
@@ -47,44 +109,28 @@ class GeminiGateway:
         if cache_key in self._cache:
             return self._cache[cache_key], 0
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.settings.gemini_model}:generateContent"
-        )
-        body = {
-            "system_instruction": {"parts": [{"text": system_instruction}]},
-            "contents": [{"parts": [{"text": user_content}]}],
-            "generationConfig": {
+        text, tokens = await self._post_generate_content(
+            system_instruction=system_instruction,
+            user_content=user_content,
+            generation_config={
                 "temperature": 0.1,
                 "maxOutputTokens": 300,
                 "responseMimeType": "application/json",
             },
-        }
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(
-                    url,
-                    params={"key": self.settings.gemini_api_key},
-                    json=body,
-                )
-                resp.raise_for_status()
-                data = resp.json()
+        )
+        if text is None:
+            return None, 0
 
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-            )
+        try:
             parsed = json.loads(text)
-            usage = data.get("usageMetadata", {})
-            tokens = int(usage.get("totalTokenCount", 0))
-            self.tokens_used += tokens
-            self.consecutive_failures = 0
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected JSON object from Gemini")
             self._cache[cache_key] = parsed
             return parsed, tokens
-        except Exception:
+        except Exception as exc:
             self.consecutive_failures += 1
+            self.last_error = type(exc).__name__
+            logger.warning("Gemini JSON parsing failed: %s", self.last_error)
             return None, 0
 
     async def generate_text(
@@ -104,39 +150,13 @@ class GeminiGateway:
         if cache_key in self._cache:
             return self._cache[cache_key].get("text"), 0
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.settings.gemini_model}:generateContent"
+        text, tokens = await self._post_generate_content(
+            system_instruction=system_instruction,
+            user_content=user_content,
+            generation_config={"temperature": 0.2, "maxOutputTokens": 220},
         )
-        body = {
-            "system_instruction": {"parts": [{"text": system_instruction}]},
-            "contents": [{"parts": [{"text": user_content}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 220},
-        }
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(
-                    url,
-                    params={"key": self.settings.gemini_api_key},
-                    json=body,
-                )
-                resp.raise_for_status()
-                data = resp.json()
-
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-                .strip()
-            )
-            if not text:
-                return None, 0
-            tokens = int(data.get("usageMetadata", {}).get("totalTokenCount", 0))
-            self.tokens_used += tokens
-            self.consecutive_failures = 0
-            self._cache[cache_key] = {"text": text}
-            return text, tokens
-        except Exception:
-            self.consecutive_failures += 1
+        if text is None:
             return None, 0
+
+        self._cache[cache_key] = {"text": text}
+        return text, tokens
