@@ -3,6 +3,8 @@
 **Autonomous Multi-Agent Flood Emergency Response & Supply Chain Logistics System**  
 *1 Central Orchestrator (`00`) + 18 Specialised Agents (`01–18`) · Local-First Deterministic Execution · Mandatory Human-in-the-Loop Safety Gate*
 
+> **Local-First Offline Core vs. Internet-Dependent Map Tiles**: All core emergency orchestration (`00`–`18`), SQLite ACID persistence, `NetworkX` flood-aware routing, Open Location Codes (Plus Codes), and Leaflet vector overlays (flood corridors, closures, vehicles, routes) run **100% locally offline with zero paid APIs** (`LLM_MODE=off`). Internet connectivity is required only to load the optional **OpenStreetMap** (`Street`) and **Esri World Imagery** (`Satellite`) background map tiles—or optional backend **Google Gemini** REST enrichment when enabled. When offline, the map remains usable on a dark grid canvas.
+
 > **Simulation Notice**: RESQ SWARM currently operates on a deterministic simulated Chennai Adyar River Basin flood scenario (`flood-adyar-01`). It is a hackathon prototype and is **not** connected to live civic sensors or production emergency dispatch feeds.
 
 ---
@@ -126,12 +128,33 @@ flowchart LR
 
 ---
 
-## 9. Testing & Accessibility Evidence
+## 9. Testing & Accessibility Verification
 
-- **Backend Automated Tests**: `.\.venv\Scripts\python.exe -m pytest -v` → **22 passed, 0 failed** across `test_foundation.py` (`3`), `test_milestone2_agents.py` (`5`), `test_milestone3_e2e.py` (`5`), `test_milestone4_gemini.py` (`4` mocked/fallback), and `test_milestone4_hardening.py` (`5`).
-- **Frontend Tests & Build**: `npm test` (`2 passed` via `node --test`) and `npm run build` (`tsc -b && vite build`, `37` modules built cleanly).
-- **Continuous Integration**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs backend `pytest -v`, frontend `npm test`, and `npm run build` on every push and PR to `main`.
-- **Accessibility & Responsive Verification**: Semantic landmarks, focus-visible `Skip to Command Panel` link, WAI-ARIA `role="tablist"` with `ArrowLeft`/`ArrowRight`/`Home`/`End` navigation and `role="tabpanel"`, `aria-live` alerts, `role="progressbar"` inventory bars, icon + text status badges, Leaflet `overlayPane` SVG `tabindex="-1"` isolation, and zero horizontal overflow across `1440px`, `768px`, `390px`, and `360px` viewports.
+### Automated Test & Build Results
+- **Backend Automated Tests**: `python -m pytest -v` → **22 passed, 0 failed** across `test_foundation.py` (`3`), `test_milestone2_agents.py` (`5`), `test_milestone3_e2e.py` (`5`), `test_milestone4_gemini.py` (`4` mocked/fallback), and `test_milestone4_hardening.py` (`5`).
+- **Frontend Unit & Accessibility Source Tests**: `npm test` (`node --test src/utils/*.test.ts`) → **5 passed, 0 failed** (`2` utility/URL-safety tests + `3` structural accessibility tests in [accessibility.test.ts](frontend/src/utils/accessibility.test.ts) verifying `<html lang>`, landmarks, skip link, WAI-ARIA tablist/keyboard handlers, `aria-live` alerts, control labels, `role="progressbar"`, `aria-pressed`, and Leaflet SVG isolation).
+- **Frontend Production Build**: `npm run build` (`tsc -b && vite build`) → **37 modules built cleanly**.
+- **Continuous Integration**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `python -m pytest -v`, `npm test`, and `npm run build` automatically on every push and pull request to `main`.
+
+### Automated Live Browser DOM & Keyboard Audit (`http://127.0.0.1:5173/`)
+Observed in an interactive Chromium browser pass (`0` console errors, `0` failed requests across `48` network calls):
+- **Landmarks & Document Metadata**: `<html lang="en">`, `1` `<header>`, `1` `<main>`, `1` `<aside>`, and `1` `<h1>`.
+- **Interactive Control Accessible Names**: Verified `14` visible baseline interactive controls (`Approvals` tab), `18` in `SOS & Logistics` (including explicit `aria-label` on `#sos-textarea` and `#Target location node`), and `2` in `Swarm (19)`.
+- **Skip Link & Focus Management**: First `Tab` reveals `<a href="#command-panel">Skip to Command Panel</a>`; pressing `Enter` moves focus to `#command-panel` (`tabindex="-1"`).
+- **WAI-ARIA Tablist (`#tab-approvals`, `#tab-logistics`, `#tab-swarm`)**: Verified `1` `role="tablist"`, `3` `role="tab"` elements, and full `ArrowRight` / `End` / `Home` keyboard switching updating `aria-selected` and visible `role="tabpanel"` content.
+- **Progress Bars & Toggle State**: Verified `9 / 9` `[role="progressbar"]` inventory bars expose non-empty `aria-label`, `aria-valuemin="0"`, `aria-valuemax="100"`, and numeric `aria-valuenow`; verified **Street / Satellite** buttons toggle `aria-pressed` cleanly via `Enter` and `Space`.
+- **Decorative Map Vector Isolation**: Verified `1 / 1` `.leaflet-overlay-pane svg` and `42 / 42` `.leaflet-overlay-pane path` elements carry `tabindex="-1"` and `aria-hidden="true"`, preventing keyboard tab traps.
+- **Mobile Viewport (`390×844`)**: Measured `header`/`main` width `375.2px` and zero horizontal scroll overflow (`body` `x === 0` after horizontal wheel test).
+
+> **Scope Disclaimer**: These checks verify automated DOM/ARIA structure, keyboard navigation, and mobile overflow locally; an external `axe-core` WCAG 2.1 AA audit and assistive screen-reader testing (NVDA / VoiceOver / JAWS) have **not** yet been completed, so full WCAG compliance is not claimed.
+
+### Manual Keyboard & Screen-Reader Verification Checklist
+- [x] Press `Tab` on initial load → confirm **Skip to Command Panel** becomes visible; press `Enter` → confirm focus jumps to the right Command Panel.
+- [x] Press `ArrowRight`, `ArrowLeft`, `Home`, and `End` inside **Approvals / SOS & Logistics / Swarm (19)** tabs → confirm tab focus and visible panel switch together.
+- [x] Toggle **Street / Satellite** on the map using `Enter` and `Space` → confirm visual focus ring and active `aria-pressed` state update.
+- [x] Tab past Leaflet zoom `+`/`-` controls → confirm focus skips flood/route vector overlays (`tabindex="-1"`) without getting trapped.
+- [ ] Run an external `axe-core` / Lighthouse accessibility scan on the built production bundle and archive the zero-critical-violation report.
+- [ ] Complete end-to-end announcement testing with **NVDA** (Windows) or **VoiceOver** (macOS) for `aria-live="assertive"` dispatch alerts, `#sos-textarea`, and inventory `role="progressbar"` readouts.
 
 ---
 

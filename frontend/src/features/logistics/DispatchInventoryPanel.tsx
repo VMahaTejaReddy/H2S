@@ -89,6 +89,7 @@ export function DispatchInventoryPanel({
         </label>
         <textarea
           id="sos-textarea"
+          aria-label="SOS emergency message"
           rows={2}
           value={sosText}
           onChange={(e) => setSosText(e.target.value)}
