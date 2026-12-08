@@ -55,5 +55,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Run frontend unit tests
+        run: npm test
+
       - name: Typecheck and build production bundle
         run: npm run build

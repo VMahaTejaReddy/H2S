@@ -9,6 +9,7 @@ import type {
   SupplierItem,
   VehicleItem,
 } from "../../types/domain";
+import { isSafeMapsUrl, parseStringArray } from "../../utils/json";
 
 interface DispatchInventoryPanelProps {
   nodes: MapNode[];
@@ -34,15 +35,6 @@ const SOS_PRESETS = [
     nodeId: "SHELTER-KOTTUR",
   },
 ];
-
-function parseRoute(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
 
 export function DispatchInventoryPanel({
   nodes,
@@ -171,8 +163,8 @@ export function DispatchInventoryPanel({
         ) : (
           <div className="max-h-52 overflow-y-auto space-y-1.5">
             {dispatches.map((d) => {
-              const route = parseRoute(d.primary_route_json);
-              const backup = parseRoute(d.backup_route_json);
+              const route = parseStringArray(d.primary_route_json);
+              const backup = parseStringArray(d.backup_route_json);
               const veh = vehicleMap.get(d.vehicle_id);
               const alloc = allocMap.get(d.allocation_id);
               return (
@@ -219,14 +211,16 @@ export function DispatchInventoryPanel({
                   )}
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
                     <span>ETA {d.eta_min}m · FloodRisk {d.risk_score.toFixed(2)}</span>
-                    <a
-                      href={d.google_maps_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-sky-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
-                    >
-                      Open in Google Maps ↗
-                    </a>
+                    {isSafeMapsUrl(d.google_maps_url) && (
+                      <a
+                        href={d.google_maps_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sky-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
+                      >
+                        Open in Google Maps ↗
+                      </a>
+                    )}
                   </div>
                 </div>
               );
@@ -261,7 +255,14 @@ export function DispatchInventoryPanel({
                     <span className="text-amber-300">{inv.qty_reserved} res</span>
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded bg-slate-800 overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-label={`${inv.sku} at ${inv.depot_node_id} availability`}
+                  aria-valuenow={availPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-1.5 w-full rounded bg-slate-800 overflow-hidden"
+                >
                   <div
                     className={`h-full ${isLow ? "bg-amber-500" : "bg-emerald-500"}`}
                     style={{ width: `${availPct}%` }}

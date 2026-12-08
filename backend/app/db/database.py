@@ -26,9 +26,10 @@ class DatabaseManager:
         self.db_path = db_path
 
     async def initialize(self) -> None:
-        """Ensure parent directory exists and apply idempotent DDL schema."""
+        """Ensure parent directory exists, enable WAL mode, and apply idempotent DDL."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         async with self.connect() as conn:
+            await conn.execute("PRAGMA journal_mode = WAL;")
             await conn.executescript(SCHEMA_SQL)
             # Idempotent lightweight column migration for pre-existing local DBs
             cols = {
@@ -47,7 +48,6 @@ class DatabaseManager:
         conn = await aiosqlite.connect(str(self.db_path), isolation_level=None)
         conn.row_factory = aiosqlite.Row
         try:
-            await conn.execute("PRAGMA journal_mode = WAL;")
             await conn.execute("PRAGMA foreign_keys = ON;")
             await conn.execute("PRAGMA busy_timeout = 5000;")
             yield conn

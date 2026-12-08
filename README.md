@@ -1,187 +1,214 @@
 # RESQ SWARM
 
-**Autonomous Multi-Agent Flood Emergency Response & Supply Chain Logistics Swarm**
+**Autonomous Multi-Agent Flood Emergency Response & Supply Chain Logistics System**  
+*1 Central Orchestrator (`00`) + 18 Specialised Agents (`01–18`) · Local-First Deterministic Execution · Mandatory Human-in-the-Loop Safety Gate*
 
-RESQ SWARM coordinates **1 central orchestrator (`00`) and 18 specialised agents (`01–18`)** (19 registered components) to transform noisy flood distress reports into validated supply reservations, terrain-matched fleet assignments, dynamic `NetworkX` routes, and human-approved relief dispatches—running **100% locally and deterministically without paid APIs**, with optional Google Gemini integration.
-
----
-
-## A. Project Overview
-
-### Problem Statement
-During sudden-onset urban floods, emergency operations centres simultaneously battle four coupled failures:
-1. Unstructured, duplicate citizen SOS messages lacking standardized addresses.
-2. Rapidly submerging road corridors that sever active relief routes mid-transit.
-3. Scarce, unevenly distributed depot inventory and perishable cold-chain medicines (e.g., insulin).
-4. High-stakes dispatch risks where autonomous systems must never bypass human accountability.
-
-### Proposed Solution & Real-World Relevance
-RESQ SWARM models flood response as a deterministic, event-driven multi-agent pipeline backed by ACID SQLite transactions, `NetworkX` flood-aware routing, offline Open Location Codes (Plus Codes), and a mandatory Human-in-the-Loop (HITL) approval gate. Every agent execution is timed and persisted in SQLite (`agent_executions` and `audit_logs`) with zero fabricated metrics.
+> **Simulation Notice**: RESQ SWARM currently operates on a deterministic simulated Chennai Adyar River Basin flood scenario (`flood-adyar-01`). It is a hackathon prototype and is **not** connected to live civic sensors or production emergency dispatch feeds.
 
 ---
 
-## B. Key Capabilities
+## 1. Problem Statement & Why It Matters
 
-- **SOS Intake & Deduplication** (`01.SosIntakeAgent`): Parses unstructured distress text (optional Gemini JSON extraction + regex fallback) and deduplicates matching active requests.
-- **Flood & Road-Risk Assessment** (`02.FloodHydrologyAgent`, `03.RoadClosureDetectionAgent`, `05.EvacuationZoneAgent`): Simulates discrete node water-depth progression, classifies roads (`OPEN`, `WATERLOGGED`, `CLOSED`), and flags inundated shelters/hospitals.
-- **Emergency Triage** (`04.TriageSeverityAgent`): Scores urgency (`0–100`) and assigns `P0–P3` priority tiers.
-- **Demand Forecasting & Inventory Ledger** (`07.DemandForecastAgent`, `06.InventoryLedgerAgent`): Projects 6-hour relief burn rates and executes idempotent, ACID stock reservations and rejection rollbacks.
-- **Supplier Discovery & Replenishment** (`08.SupplierDiscoveryAgent`, `09.ProcurementReplenishmentAgent`): Uses `NetworkX` reachability to filter flood-isolated suppliers and rank NGO/commercial hubs by cost and lead time.
-- **Resource Allocation & Fleet Assignment** (`11.ResourceAllocationAgent`, `12.FleetAssignmentAgent`): Allocates priority-ordered supplies and matches vehicles (`RESCUE_BOAT`, `HIGH_CLEARANCE_TRUCK`, `AMBULANCE`, `CARGO_DRONE`) by payload, cold-chain support, fuel, and wading depth.
-- **Flood-Safe Routing & Cold-Chain Validation** (`13.DynamicRouteAgent`, `10.ColdChainComplianceAgent`): Computes primary and backup `NetworkX` routes, generates Google Maps driver handoff links, and validates cold-chain transit SLAs prior to dispatch approval.
-- **Mandatory Human Approval Gate** (`15.HumanApprovalGateAgent`, `17.ResponderCommsAgent`): Blocks every staged dispatch at `AWAITING_APPROVAL` until an operator submits `APPROVED` or `REJECTED` (with automatic stock/vehicle release on rejection and `409 Conflict` protection against invalid state transitions).
-- **Dynamic Rerouting & Telemetry Watchdog** (`14.DispatchExecutionAgent`, `16.TelemetryWatchdogAgent`): Detects newly closed edges ahead of `EN_ROUTE` vehicles, computes live `NetworkX` detours, tracks persistent reroute counts, and settles deliveries.
-- **Audit & KPI Analytics** (`18.AuditAnalyticsAgent`): Aggregates real SQLite metrics (`open_incidents`, `delivered_dispatches`, `rerouted_dispatches`, `closed_roads`, `total_agent_runs`, `avg_agent_duration_ms`) and writes immutable `audit_logs`.
+During sudden-onset urban floods (such as monsoon flooding in coastal river basins), emergency operations centres face four simultaneous failures that directly cost lives and waste scarce relief stock:
+1. **Unstructured, Duplicate SOS Reports**: Distress texts arrive without standardized street addresses while submerged landmarks delay triage.
+2. **Dynamic Road Closures Mid-Dispatch**: Floodwaters rise dynamically, severing bridges and primary corridors while relief vehicles are already `EN_ROUTE`.
+3. **Scarce & Perishable Inventory**: Critical supplies (cold-chain insulin, trauma kits, potable water) sit in uneven depots; concurrent allocations without ACID locking risk overselling or thermal spoilage.
+4. **Accountability Under Pressure**: Autonomous dispatch into high-risk flooded corridors without human sign-off endangers rescue crews and cargo.
 
 ---
 
-## C. Technology Stack
+## 2. Proposed Solution — Problem-to-Solution Mapping
 
-| Layer | Technologies |
+RESQ SWARM coordinates **19 registered components** (`00` central orchestrator + `01–18` specialist agents) over an ACID SQLite WAL database, `NetworkX` flood-aware routing, offline Open Location Codes (Plus Codes), and a mandatory human approval gate:
+
+| Problem | RESQ SWARM solution |
+| :--- | :--- |
+| Unstructured emergency SOS | SOS intake and structured extraction (`01.SosIntakeAgent`, optional Gemini + regex fallback) |
+| Flood progression | Flood hydrology simulation (`02.FloodHydrologyAgent` discrete node/edge depth stepper) |
+| Blocked roads | Road closure detection (`03.RoadClosureDetectionAgent` marks `OPEN` / `WATERLOGGED` / `CLOSED`) |
+| Emergency prioritization | `P0–P3` triage (`04.TriageSeverityAgent` deterministic urgency scoring `0–100`) |
+| Evacuation coordination | Evacuation zone agent (`05.EvacuationZoneAgent` flags flooded/overcrowded shelters) |
+| Resource shortages | Inventory ledger and demand forecasting (`06.InventoryLedgerAgent`, `07.DemandForecastAgent`) |
+| Supplier discovery | `NetworkX` flood-reachable supplier discovery (`08.SupplierDiscoveryAgent`, `09.ProcurementReplenishmentAgent`) |
+| Vehicle constraints | Fleet assignment (`12.FleetAssignmentAgent` checks wading depth, payload weight, cold-chain gear, fuel) |
+| Unsafe dispatch | Human approval gate (`15.HumanApprovalGateAgent` blocks every dispatch at `AWAITING_APPROVAL`) |
+| Route disruption | Dynamic route recalculation (`13.DynamicRouteAgent`, `14.DispatchExecutionAgent` `NetworkX` detours) |
+| Delivery monitoring | Dispatch execution and telemetry (`14.DispatchExecutionAgent`, `16.TelemetryWatchdogAgent`) |
+| Accountability | Audit and analytics (`18.AuditAnalyticsAgent`, `agent_executions`, `audit_logs`) |
+
+---
+
+## 3. Key Capabilities
+
+- **19-Component Coordinated Swarm**: Real timed execution (`duration_ms` via `time.perf_counter()`) persisted in SQLite (`agent_executions`) — zero fabricated statuses.
+- **ACID Inventory & Orphan Rollback**: `BEGIN IMMEDIATE` SQLite transactions + `idempotency_records` prevent overselling; unstageable allocations roll back automatically (`ALLOCATION_ROLLED_BACK`).
+- **Post-Route Cold-Chain Validation**: `10.ColdChainComplianceAgent` checks `INSULIN_COLD_BOX` thermal transit limits (`<= 25 min`) **after** routing (`13`) and **before** dispatch approval (`14`/`15`).
+- **Dynamic NetworkX Rerouting & Persistent KPI**: Mid-route closures trigger live `NetworkX` detours and increment `dispatches.reroute_count`, preserving unique reroute counts even after `DELIVERED`.
+- **Zero-Cost Local-First Operation**: Works 100% offline with `LLM_MODE=off` and optional Google Gemini REST integration.
+
+---
+
+## 4. Architecture Overview
+
+```mermaid
+flowchart LR
+    UI["React + Vite + TS + Tailwind + Leaflet"] <-->|"REST Polling (/snapshot)"| API["FastAPI (/api/v1/*)"]
+    API --> ORCH["00.SwarmOrchestratorAgent"]
+    ORCH <--> DISP["EventDispatcher + SQLite WAL (13 Tables)"]
+    DISP <--> T1["Tier 1: Intake & Flood (01-05)"]
+    DISP <--> T2["Tier 2: Supply & ColdChain (06-10)"]
+    DISP <--> T3["Tier 3: Fleet & NetworkX Route (11-14)"]
+    DISP <--> T4["Tier 4: HITL Gate, Comms & Audit (15-18)"]
+    T1 & T4 -.->|"Optional (Backend Only)"| GEM["Google Gemini REST API (Free Tier)"]
+```
+
+- Detailed architecture & data flows: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Complete 19-component I/O specification: [docs/AGENT_REFERENCE.md](docs/AGENT_REFERENCE.md)
+- Evaluation readiness matrix: [docs/AI_EVALUATION_READINESS.md](docs/AI_EVALUATION_READINESS.md)
+
+---
+
+## 5. All 19 Registered Components (1 Orchestrator + 18 Specialists)
+
+- **Central Coordinator (`00`)**: `00.SwarmOrchestratorAgent` *(Deterministic)* — sequences Tier 1–4 execution, enforces priority order, and rolls back unstageable reservations.
+- **Tier 1 — Sensing & Flood Hydrology (`01–05`)**:
+  - `01.SosIntakeAgent` *(Hybrid: Optional Gemini + Regex Fallback)* — SOS parsing & deduplication
+  - `02.FloodHydrologyAgent` *(Deterministic)* — discrete floodwater depth progression
+  - `03.RoadClosureDetectionAgent` *(Deterministic)* — dynamic `OPEN` / `WATERLOGGED` / `CLOSED` edge transitions
+  - `04.TriageSeverityAgent` *(Deterministic)* — `0–100` scoring & `P0–P3` priority assignment
+  - `05.EvacuationZoneAgent` *(Deterministic)* — shelter/hospital flood & capacity alerts
+- **Tier 2 — Supply Chain & Cold-Chain (`06–10`)**:
+  - `06.InventoryLedgerAgent` *(Deterministic ACID)* — idempotent stock reserve & release
+  - `07.DemandForecastAgent` *(Deterministic)* — 6-hour burn-rate forecasting
+  - `08.SupplierDiscoveryAgent` *(Deterministic + NetworkX)* — flood-reachable NGO/wholesaler ranking
+  - `09.ProcurementReplenishmentAgent` *(Deterministic)* — depot restock proposals
+  - `10.ColdChainComplianceAgent` *(Deterministic)* — post-routing thermal SLA validation
+- **Tier 3 — Allocation, Fleet & Routing (`11–14`)**:
+  - `11.ResourceAllocationAgent` *(Deterministic)* — priority-sorted depot matching
+  - `12.FleetAssignmentAgent` *(Deterministic + NetworkX)* — payload, cold-chain & wading clearance matching
+  - `13.DynamicRouteAgent` *(Deterministic + NetworkX)* — flood-weighted primary & backup paths
+  - `14.DispatchExecutionAgent` *(Deterministic)* — `AWAITING_APPROVAL` staging, waypoint stepping & live reroutes
+- **Tier 4 — Governance, Telemetry, Comms & Audit (`15–18`)**:
+  - `15.HumanApprovalGateAgent` *(Deterministic Policy)* — mandatory HITL gate & `409 Conflict` state guard
+  - `16.TelemetryWatchdogAgent` *(Deterministic)* — fuel & flood-risk anomaly monitoring
+  - `17.ResponderCommsAgent` *(Hybrid: Optional Gemini + Template Fallback)* — operator approval briefs with Plus Codes
+  - `18.AuditAnalyticsAgent` *(Deterministic)* — live SQLite KPI aggregation & cycle audit trail
+
+---
+
+## 6. Technology Stack
+
+| Layer | Stack |
 | :--- | :--- |
 | **Frontend** | React 18, Vite, TypeScript, Tailwind CSS |
-| **Maps** | Leaflet + OpenStreetMap tiles *(with dark grid offline fallback)* + offline Open Location Code (Plus Codes) |
-| **Backend** | Python 3.11+ (verified on 3.14.7), FastAPI, Uvicorn, Pydantic v2, httpx |
-| **Graph Routing** | Python `NetworkX` (`nx.DiGraph`, shortest-path with flood risk weights) |
-| **Database** | SQLite (WAL mode via `aiosqlite`, `BEGIN IMMEDIATE` transactions, 13 tables) |
-| **Optional AI** | Google Gemini REST API (`gemini-2.5-flash` via `x-goog-api-key` header, disabled by default) |
+| **Maps & Addressing** | Leaflet + OpenStreetMap tiles *(dark grid fallback offline)* + pure-Python Open Location Code (Plus Codes) |
+| **Backend & Routing** | Python 3.11+ (tested 3.14.7), FastAPI, Uvicorn, Pydantic v2, `NetworkX`, `httpx` |
+| **Database** | SQLite (WAL mode via `aiosqlite`, 13 tables including `idempotency_records`) |
+| **Optional AI** | Google Gemini REST API (`gemini-2.5-flash`, backend-only, disabled by default) |
 
 ---
 
-## D. Architecture Overview
+## 7. AI, Gemini Integration & Google Services Usage
 
-- **Frontend Command Centre (`frontend/src/`)**: Polls `GET /api/v1/scenarios/{id}/snapshot`, renders the interactive Leaflet tactical map, exposes SOS intake & chaos simulation controls, surfaces the mandatory HITL Approval Queue, and displays live `00 + 01–18` execution logs.
-- **Backend API & Orchestration (`backend/app/`)**: FastAPI REST gateway (`main.py`), lightweight in-process `EventDispatcher` (`core/dispatcher.py`), `BaseAgent` telemetry wrapper (`core/base_agent.py`), and `build_swarm_orchestrator` (`agents/registry.py`).
-- **Database (`backend/app/db/`)**: Local SQLite WAL store (`schema.py`, `database.py`, `seed.py`) with `idempotency_records` ensuring transaction-safe retries.
-- **External Integrations**: Optional backend-only Google Gemini REST API (`core/gemini_gateway.py`) and optional OpenStreetMap tile CDN in Leaflet.
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for Mermaid diagrams and detailed workflows.
-
----
-
-## E. Agent Architecture (19 Registered Components)
-
-`00.SwarmOrchestratorAgent` coordinates **18 specialist agents (`01–18`)** across four tiers:
-
-1. **Tier 1 — Sensing, Flood Hydrology & Triage**: `01.SosIntakeAgent`, `02.FloodHydrologyAgent`, `03.RoadClosureDetectionAgent`, `04.TriageSeverityAgent`, `05.EvacuationZoneAgent`.
-2. **Tier 2 — Supply Chain & Cold-Chain**: `06.InventoryLedgerAgent`, `07.DemandForecastAgent`, `08.SupplierDiscoveryAgent`, `09.ProcurementReplenishmentAgent`, `10.ColdChainComplianceAgent` *(runs post-allocation & post-routing, pre-approval)*.
-3. **Tier 3 — Allocation, Fleet & NetworkX Routing**: `11.ResourceAllocationAgent`, `12.FleetAssignmentAgent`, `13.DynamicRouteAgent`, `14.DispatchExecutionAgent`.
-4. **Tier 4 — Governance, Telemetry, Comms & Audit**: `15.HumanApprovalGateAgent`, `16.TelemetryWatchdogAgent`, `17.ResponderCommsAgent`, `18.AuditAnalyticsAgent`.
-
-If `12.FleetAssignmentAgent` or `13.DynamicRouteAgent` cannot assign a vehicle or flood-safe path for a reserved allocation, `00.SwarmOrchestratorAgent` automatically rolls back the reservation via `06.InventoryLedgerAgent` and logs `ALLOCATION_ROLLED_BACK`.
-
-See [docs/AGENT_REFERENCE.md](docs/AGENT_REFERENCE.md) for the complete 19-component input/output matrix.
+- **Google Services Integrated**:
+  1. **Google Gemini REST API** (`gemini-2.5-flash` via `httpx` in [gemini_gateway.py](backend/app/core/gemini_gateway.py)): Optional backend-only integration used solely by `01.SosIntakeAgent` (structured JSON extraction) and `17.ResponderCommsAgent` (2-sentence operator briefs). Uses `x-goog-api-key` headers, SHA-256 caching, `15,000`-token cap, `8.0s` timeout, `_validate_gemini_sos()` strict schema checks, and a 3-failure circuit breaker. **Disabled by default (`LLM_MODE=off`)** with complete deterministic fallbacks. *Live Gemini production API calls have not been verified in this release (offline & mocked tests pass).*
+  2. **Google Maps Deep-Link URLs** (`https://www.google.com/maps/dir/?api=1&...`): Plain zero-key external driver navigation links on dispatch cards (**not** a Google Maps Platform API integration).
+- **Open Standards**: Leaflet + OpenStreetMap and pure-Python Plus Codes ([plus_code.py](backend/app/utils/plus_code.py)) are open-source / open-standard tools, not Google Cloud services.
+- Full details: [docs/GOOGLE_SERVICES.md](docs/GOOGLE_SERVICES.md).
 
 ---
 
-## F. Installation and Startup
+## 8. Human-in-the-Loop Safety & Database Transaction Design
 
-### Prerequisites
-- Python 3.11+ (tested with Python 3.14.7)
-- Node.js 20+ and npm
-
-### 1. Backend Setup & Run
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-### 2. Frontend Setup & Run
-```powershell
-cd frontend
-npm install
-npm run dev -- --host 127.0.0.1 --port 5173
-```
-
-Open **`http://127.0.0.1:5173`** in your browser.
-
-### 3. Environment Variables (Optional)
-Copy `.env.example` to `.env` only if enabling optional Gemini mode:
-- `GEMINI_API_KEY` *(default empty — offline deterministic mode)*
-- `GEMINI_MODEL` *(default `gemini-2.5-flash`)*
-- `LLM_MODE` *(`off` default; `gemini` only activates if `GEMINI_API_KEY` is non-empty)*
-- `DATABASE_PATH` *(default `backend/data/flood_swarm.db`)*
-- `CORS_ORIGINS` *(default `http://localhost:5173,http://127.0.0.1:5173`)*
-
-### 4. Run Automated Tests & Frontend Build
-```powershell
-# Backend suite (22 tests)
-cd backend
-.\.venv\Scripts\python.exe -m pytest -v
-
-# Frontend TypeScript check & production build
-cd ..\frontend
-npm run build
-```
+- **Mandatory HITL Gate**: Every dispatch enters `AWAITING_APPROVAL` with a `PENDING` approval record; AI cannot authorize dispatches, modify inventory, or override `NetworkX` road closures.
+- **Atomic Rollback & State Guards**: `REJECTED` decisions atomically release `qty_reserved` back to `qty_available` and free vehicles to `IDLE`. Conflicting state transitions (e.g., approving a `REJECTED` dispatch or rejecting a `DELIVERED` dispatch) return `HTTP 409 Conflict`.
+- **Transaction Safety**: All stock locks, dispatches, and approvals execute inside `BEGIN IMMEDIATE` SQLite transactions wrapped by `DatabaseManager.execute_idempotent()` (`idempotency_records`).
 
 ---
 
-## G. Gemini Configuration & Deterministic Fallback
+## 9. Testing & Accessibility Evidence
 
-- **Gemini is strictly optional and disabled by default (`LLM_MODE=off`)**.
-- All API keys are read exclusively on the backend (`backend/app/config.py`) and transmitted only via the `x-goog-api-key` header (`backend/app/core/gemini_gateway.py`). Zero credentials exist in frontend code or API responses.
-- If `GEMINI_API_KEY` is missing, invalid (`401`), rate-limited (`429`), timed out (`8.0s`), or returns malformed/hallucinated output, `01.SosIntakeAgent` and `17.ResponderCommsAgent` automatically fall back to deterministic regex/template logic (`GEMINI_FALLBACK`), and a 3-failure circuit breaker prevents stalled cycles.
-- AI output is treated as untrusted data and can never approve dispatches, bypass inventory locks, or override flood-safe routing.
-
----
-
-## H. Five-Minute Hackathon Demo
-
-Follow the step-by-step presenter script, expected KPI table, and backup procedures in [docs/HACKATHON_DEMO_RUNBOOK.md](docs/HACKATHON_DEMO_RUNBOOK.md) (and slides in [RESQ_SWARM_HACKATHON_PRESENTATION.pptx](RESQ_SWARM_HACKATHON_PRESENTATION.pptx)):
-1. Reset seeded scenario (**Operation Adyar Lifeline**, `Tick 0`).
-2. Submit **`Adyar Trauma SOS`** → watch 19-component swarm allocate `48` units and hold `3` dispatches at `AWAITING_APPROVAL`.
-3. Inspect `Swarm (19)` execution durations and approve the `3` staged dispatches in `Approvals`.
-4. Click **`Close Velachery Rd`** while vehicles are `EN_ROUTE`, then step `5` ticks → observe live `NetworkX` rerouting (`Rerouted: 2`), evacuation alert detection, and completed deliveries (`Delivered: 3`, `Agent Runs: 85`).
+- **Backend Automated Tests**: `.\.venv\Scripts\python.exe -m pytest -v` → **22 passed, 0 failed** across `test_foundation.py` (`3`), `test_milestone2_agents.py` (`5`), `test_milestone3_e2e.py` (`5`), `test_milestone4_gemini.py` (`4` mocked/fallback), and `test_milestone4_hardening.py` (`5`).
+- **Frontend Tests & Build**: `npm test` (`2 passed` via `node --test`) and `npm run build` (`tsc -b && vite build`, `37` modules built cleanly).
+- **Continuous Integration**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs backend `pytest -v`, frontend `npm test`, and `npm run build` on every push and PR to `main`.
+- **Accessibility & Responsive Verification**: Semantic landmarks, focus-visible `Skip to Command Panel` link, WAI-ARIA `role="tablist"` with `ArrowLeft`/`ArrowRight`/`Home`/`End` navigation and `role="tabpanel"`, `aria-live` alerts, `role="progressbar"` inventory bars, icon + text status badges, Leaflet `overlayPane` SVG `tabindex="-1"` isolation, and zero horizontal overflow across `1440px`, `768px`, `390px`, and `360px` viewports.
 
 ---
 
-## Screenshots & Visual Walkthrough
+## 10. Screenshots
 
 ### 1. Baseline Command Centre (`Tick 0`, `READY`)
-Initial simulated Chennai Adyar Basin network (`14` nodes, `34` directed corridors, `9` depot inventory items, `3` relief suppliers, `5` vehicles, `2` seeded incidents):
+Initial simulated Chennai Adyar Basin network (`14` nodes, `34` directed edges, `9` depot items, `3` relief suppliers, `5` fleet units, `2` seeded incidents):
 
 ![Baseline Command Centre](docs/screenshots/01_command_centre.png)
 
 ### 2. SOS Intake & Mandatory Human Approval Gate (`Pending Approvals: 3`)
-After submitting **Adyar Trauma SOS**, the swarm reserves `48` units across depots, computes `NetworkX` primary (cyan) and backup (dashed indigo) routes, validates cold-chain SLA margins, and holds all `3` dispatches at `AWAITING_APPROVAL`:
+After **Adyar Trauma SOS**, `48` units are reserved, primary (cyan) & backup (dashed indigo) `NetworkX` routes render, and all `3` dispatches pause at `AWAITING_APPROVAL`:
 
 ![Human Approval Queue](docs/screenshots/02_approval_queue.png)
 
 ### 3. Dynamic Road Closure & NetworkX Rerouting (`Close Velachery Rd`)
-Closing `Velachery Main Road (E10)` while dispatches are `EN_ROUTE` triggers `03.RoadClosureDetectionAgent` and `13.DynamicRouteAgent` to compute live detours via `Kathipara Cloverleaf` (`Rerouted: 2`):
+Closing `Velachery Main Road (E10)` triggers `03.RoadClosureDetectionAgent` and `13.DynamicRouteAgent` to compute live detours via `Kathipara Cloverleaf` (`Rerouted: 2`):
 
 ![Dynamic Road Closure and Rerouting](docs/screenshots/03_dynamic_reroute_map.png)
 
 ### 4. Live 19-Component Swarm Monitor (`00 + 01–18`)
-Displays `00 · COORDINATOR (SwarmOrchestratorAgent)` separated from the `18` specialist agents (`01–18`), showing real SQLite `duration_ms` timings and filterable execution trace logs:
+Separates `00 · COORDINATOR (SwarmOrchestratorAgent)` from all `18` specialist agents (`01–18`) with measured `duration_ms` timings and filterable execution logs:
 
 ![Swarm 19 Component Monitor](docs/screenshots/04_swarm_monitor.png)
 
-### 5. Completed Deliveries, Persistent Reroute KPI & Inventory Ledger (`Tick 5`)
-All `3` approved dispatches reach `DELIVERED` (`Delivered: 3`, `Rerouted: 2` persisted, `Closed Roads: 4`, `Agent Runs: 85`), while `05.EvacuationZoneAgent` flags a new flood evacuation alert (`Pending Approvals: 1`):
+### 5. Completed Deliveries, Persistent Reroute KPI & Inventory (`Tick 5`)
+All `3` approved dispatches reach `DELIVERED` (`Delivered: 3`, `Rerouted: 2` persisted, `Closed Roads: 4`, `Agent Runs: 85`) while `05.EvacuationZoneAgent` flags a new flood alert (`Pending Approvals: 1`):
 
 ![Final Delivery and Audit State](docs/screenshots/05_delivery_and_audit.png)
 
-### 6. Mobile Responsive Command View (`390×844`)
-Zero horizontal overflow, keyboard skip-link support, and accessible focus indicators across mobile and desktop viewports:
+### 6. Mobile Responsive View (`390×844`)
+Clean vertical stacking, visible focus indicators, and zero horizontal overflow:
 
 ![Mobile Responsive Layout](docs/screenshots/06_mobile_responsive.png)
 
 ---
 
-## I. Known Limitations
+## 11. Installation, Startup & Demo Instructions
 
-1. **Simulated Scenario Data**: All nodes, flood depths, road corridors, inventory, suppliers, vehicles, and SOS alerts represent a simulated Chennai Adyar Basin scenario (`flood-adyar-01`), not live government disaster feeds.
-2. **No Production Operator Auth**: Designed as a single-operator local hackathon command console without user/JWT authentication.
-3. **Single-Node SQLite**: Uses `BEGIN IMMEDIATE` WAL transactions for local concurrency safety rather than distributed multi-host writes.
-4. **Live Gemini Endpoint Not Verified**: Offline mode (`off`), mocked HTTP 200 JSON/text parsing, and failure/fallback modes are tested (`22` passing tests), while live requests against Google's production Gemini endpoint have not been executed in this release.
-5. **OpenStreetMap Tile Connectivity**: Base map street tiles require internet access to `tile.openstreetmap.org`; when offline, Leaflet falls back to the dark coordinate canvas while all vector overlays remain operational.
-6. **In-Memory Gemini Cache**: `GeminiGateway` caches prompt hashes in process memory (cleared on backend restart).
+### Prerequisites
+- Python `3.11+` (tested `3.14.7`) and Node.js `20+` (tested `v24.20.0`)
+
+### Run Locally
+```powershell
+# Terminal 1 — Backend (FastAPI on port 8000)
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2 — Frontend (Vite on port 5173)
+cd frontend
+npm install
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+Open **`http://127.0.0.1:5173`**. Follow the full 5-minute script and backup procedures in [docs/HACKATHON_DEMO_RUNBOOK.md](docs/HACKATHON_DEMO_RUNBOOK.md) (presentation deck: [RESQ_SWARM_HACKATHON_PRESENTATION.pptx](RESQ_SWARM_HACKATHON_PRESENTATION.pptx)).
+
+### Run All Verification Commands
+```powershell
+cd backend; .\.venv\Scripts\python.exe -m pytest -v
+cd ..\frontend; npm test; npm run build
+```
 
 ---
 
-## J. License
+## 12. Known Limitations & Future Improvements
+
+1. **Simulated Scenario Data**: All nodes, flood depths, stock, fleet, and SOS messages are simulated (`flood-adyar-01`), not live disaster feeds.
+2. **No Operator Authentication**: Single-operator local console without user/JWT authentication or multi-role RBAC.
+3. **Single-Node SQLite**: Uses `BEGIN IMMEDIATE` WAL locking for local concurrency rather than multi-host distributed writes.
+4. **Live Gemini Endpoint Unverified**: Offline mode, mocked `200` responses, and `7` failure/fallback cases are tested; live calls to Google's production endpoint have not been verified.
+5. **OpenStreetMap Tile Connectivity**: Street tiles require internet to `tile.openstreetmap.org` (vector overlays work offline on the dark canvas).
+6. **Future Roadmap**: WebSocket push via `EventDispatcher` hooks, live river-gauge/IoT feeds, commander RBAC, and live free-tier Gemini benchmarking.
+
+---
+
+## License
 
 Released under the [MIT License](LICENSE).

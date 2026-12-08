@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import type { DispatchItem, MapEdge, MapNode, VehicleItem } from "../../types/domain";
+import { parseStringArray } from "../../utils/json";
 
 interface FloodLeafletMapProps {
   nodes: MapNode[];
@@ -16,15 +17,6 @@ const NODE_STYLE: Record<MapNode["node_type"], { fill: string; border: string; r
   SUPPLIER: { fill: "#7c3aed", border: "#ddd6fe", radius: 7 },
   JUNCTION: { fill: "#475569", border: "#cbd5e1", radius: 5 },
 };
-
-function parseRoute(jsonStr: string): string[] {
-  try {
-    const parsed = JSON.parse(jsonStr);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
 
 export function FloodLeafletMap({
   nodes,
@@ -129,7 +121,7 @@ export function FloodLeafletMap({
     // 3. Backup routes (dashed indigo) drawn underneath primary routes
     for (const disp of dispatches) {
       if (disp.status === "REJECTED" || disp.status === "DELIVERED") continue;
-      const backupIds = parseRoute(disp.backup_route_json);
+      const backupIds = parseStringArray(disp.backup_route_json);
       const backupCoords = backupIds
         .map((id) => nodeMap.get(id))
         .filter((n): n is MapNode => Boolean(n))
@@ -145,7 +137,7 @@ export function FloodLeafletMap({
           .addTo(layer);
       }
 
-      const primaryIds = parseRoute(disp.primary_route_json);
+      const primaryIds = parseStringArray(disp.primary_route_json);
       const primaryCoords = primaryIds
         .map((id) => nodeMap.get(id))
         .filter((n): n is MapNode => Boolean(n))

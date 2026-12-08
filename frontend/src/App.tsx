@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   decideApproval,
   fetchSnapshot,
@@ -15,6 +15,7 @@ import { AgentMatrixView } from "./features/observability/AgentMatrixView";
 import type { SnapshotResponse } from "./types/domain";
 
 type RightTab = "approvals" | "logistics" | "swarm";
+const TAB_ORDER: RightTab[] = ["approvals", "logistics", "swarm"];
 
 export default function App() {
   const [snapshot, setSnapshot] = useState<SnapshotResponse | null>(null);
@@ -23,6 +24,27 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const tabRefs = useRef<Record<RightTab, HTMLButtonElement | null>>({
+    approvals: null,
+    logistics: null,
+    swarm: null,
+  });
+
+  function handleTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, current: RightTab) {
+    const idx = TAB_ORDER.indexOf(current);
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TAB_ORDER.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = TAB_ORDER.length - 1;
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const nextTab = TAB_ORDER[nextIdx];
+      setActiveTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
+    }
+  }
 
   const loadSnapshot = useCallback(async () => {
     try {
@@ -279,8 +301,14 @@ export default function App() {
             >
               <div role="tablist" aria-label="Command Views" className="flex flex-wrap gap-1 border-b border-slate-800 pb-2">
                 <button
+                  ref={(el) => { tabRefs.current.approvals = el; }}
+                  id="tab-approvals"
+                  type="button"
                   role="tab"
                   aria-selected={activeTab === "approvals"}
+                  aria-controls="panel-approvals"
+                  tabIndex={activeTab === "approvals" ? 0 : -1}
+                  onKeyDown={(e) => handleTabKeyDown(e, "approvals")}
                   onClick={() => setActiveTab("approvals")}
                   className={`rounded px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                     activeTab === "approvals"
@@ -294,8 +322,14 @@ export default function App() {
                   )}
                 </button>
                 <button
+                  ref={(el) => { tabRefs.current.logistics = el; }}
+                  id="tab-logistics"
+                  type="button"
                   role="tab"
                   aria-selected={activeTab === "logistics"}
+                  aria-controls="panel-logistics"
+                  tabIndex={activeTab === "logistics" ? 0 : -1}
+                  onKeyDown={(e) => handleTabKeyDown(e, "logistics")}
                   onClick={() => setActiveTab("logistics")}
                   className={`rounded px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                     activeTab === "logistics"
@@ -306,8 +340,14 @@ export default function App() {
                   SOS &amp; Logistics
                 </button>
                 <button
+                  ref={(el) => { tabRefs.current.swarm = el; }}
+                  id="tab-swarm"
+                  type="button"
                   role="tab"
                   aria-selected={activeTab === "swarm"}
+                  aria-controls="panel-swarm"
+                  tabIndex={activeTab === "swarm" ? 0 : -1}
+                  onKeyDown={(e) => handleTabKeyDown(e, "swarm")}
                   onClick={() => setActiveTab("swarm")}
                   className={`rounded px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                     activeTab === "swarm"
@@ -320,42 +360,48 @@ export default function App() {
               </div>
 
               {activeTab === "approvals" && (
-                <ApprovalQueue
-                  approvals={snapshot.approvals}
-                  dispatches={snapshot.dispatches}
-                  incidents={snapshot.incidents}
-                  allocations={snapshot.allocations}
-                  vehicles={snapshot.vehicles}
-                  busy={busy}
-                  onDecide={(id, dec, note) =>
-                    runAction(
-                      () => decideApproval(id, dec, note),
-                      `Approval ${id} marked ${dec}.`
-                    )
-                  }
-                />
+                <div role="tabpanel" id="panel-approvals" aria-labelledby="tab-approvals">
+                  <ApprovalQueue
+                    approvals={snapshot.approvals}
+                    dispatches={snapshot.dispatches}
+                    incidents={snapshot.incidents}
+                    allocations={snapshot.allocations}
+                    vehicles={snapshot.vehicles}
+                    busy={busy}
+                    onDecide={(id, dec, note) =>
+                      runAction(
+                        () => decideApproval(id, dec, note),
+                        `Approval ${id} marked ${dec}.`
+                      )
+                    }
+                  />
+                </div>
               )}
               {activeTab === "logistics" && (
-                <DispatchInventoryPanel
-                  nodes={snapshot.nodes}
-                  incidents={snapshot.incidents}
-                  dispatches={snapshot.dispatches}
-                  allocations={snapshot.allocations}
-                  vehicles={snapshot.vehicles}
-                  inventory={snapshot.inventory}
-                  suppliers={snapshot.suppliers}
-                  busy={busy}
-                  onIngestSos={(txt, nid) =>
-                    runAction(() => ingestSos(txt, nid), "SOS ingested and processed by swarm.")
-                  }
-                />
+                <div role="tabpanel" id="panel-logistics" aria-labelledby="tab-logistics">
+                  <DispatchInventoryPanel
+                    nodes={snapshot.nodes}
+                    incidents={snapshot.incidents}
+                    dispatches={snapshot.dispatches}
+                    allocations={snapshot.allocations}
+                    vehicles={snapshot.vehicles}
+                    inventory={snapshot.inventory}
+                    suppliers={snapshot.suppliers}
+                    busy={busy}
+                    onIngestSos={(txt, nid) =>
+                      runAction(() => ingestSos(txt, nid), "SOS ingested and processed by swarm.")
+                    }
+                  />
+                </div>
               )}
               {activeTab === "swarm" && (
-                <AgentMatrixView
-                  agents={snapshot.agents}
-                  executions={snapshot.agent_executions}
-                  busy={busy}
-                />
+                <div role="tabpanel" id="panel-swarm" aria-labelledby="tab-swarm">
+                  <AgentMatrixView
+                    agents={snapshot.agents}
+                    executions={snapshot.agent_executions}
+                    busy={busy}
+                  />
+                </div>
               )}
             </aside>
           </div>

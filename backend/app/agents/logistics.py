@@ -44,39 +44,50 @@ class ResourceAllocationAgent(BaseAgent):
                     (message.scenario_id,),
                 )
             ).fetchall()
+            if not incidents:
+                return AgentResult(output={"plans": []}, summary="Allocated 0 relief plan(s)")
+
+            stock_rows = await (
+                await conn.execute(
+                    """
+                    SELECT depot_node_id, sku, qty_available
+                    FROM inventory_items
+                    WHERE scenario_id = ? AND qty_available > 0
+                    ORDER BY qty_available DESC
+                    """,
+                    (message.scenario_id,),
+                )
+            ).fetchall()
+            prior_rows = await (
+                await conn.execute(
+                    """
+                    SELECT incident_id, COUNT(*) AS cnt
+                    FROM allocations
+                    WHERE scenario_id = ?
+                    GROUP BY incident_id
+                    """,
+                    (message.scenario_id,),
+                )
+            ).fetchall()
+
+        depots_by_sku: dict[str, list[dict[str, Any]]] = {}
+        for row in stock_rows:
+            depots_by_sku.setdefault(row["sku"], []).append(dict(row))
+        prior_counts = {r["incident_id"]: int(r["cnt"]) for r in prior_rows}
 
         plans: list[dict[str, Any]] = []
         for inc in incidents:
-            async with self.db.connect() as conn:
-                depots = await (
-                    await conn.execute(
-                        """
-                        SELECT depot_node_id, qty_available
-                        FROM inventory_items
-                        WHERE scenario_id = ? AND sku = ? AND qty_available > 0
-                        ORDER BY qty_available DESC
-                        """,
-                        (message.scenario_id, inc["needed_sku"]),
-                    )
-                ).fetchall()
-
+            depots = depots_by_sku.get(inc["needed_sku"], [])
             if not depots:
                 continue
-
+            # Always pick the depot with highest remaining available stock
+            depots.sort(key=lambda d: int(d["qty_available"]), reverse=True)
             chosen = depots[0]
             alloc_qty = min(int(inc["needed_qty"]), int(chosen["qty_available"]))
             if alloc_qty <= 0:
                 continue
 
-            async with self.db.connect() as conn:
-                prior_cnt = (
-                    await (
-                        await conn.execute(
-                            "SELECT COUNT(*) FROM allocations WHERE incident_id = ?",
-                            (inc["id"],),
-                        )
-                    ).fetchone()
-                )[0]
+            prior_cnt = prior_counts.get(inc["id"], 0)
             idem_key = (
                 f"alloc:{message.scenario_id}:{inc['id']}:"
                 f"{chosen['depot_node_id']}:{inc['needed_sku']}:v{prior_cnt}"
@@ -92,6 +103,9 @@ class ResourceAllocationAgent(BaseAgent):
             )
             if not res.get("reserved"):
                 continue
+
+            chosen["qty_available"] = int(chosen["qty_available"]) - alloc_qty
+            prior_counts[inc["id"]] = prior_cnt + 1
 
             async with self.db.transaction() as conn:
                 await conn.execute(
@@ -235,11 +249,13 @@ class DynamicRouteAgent(BaseAgent):
         origin_node_id: str,
         target_node_id: str,
         max_wading_m: float,
+        graph: nx.DiGraph | None = None,
     ) -> dict[str, Any] | None:
         """Compute primary shortest safe path and optional backup route."""
-        graph = await build_flood_graph(
-            self.db, scenario_id, max_wading_m=max_wading_m
-        )
+        if graph is None:
+            graph = await build_flood_graph(
+                self.db, scenario_id, max_wading_m=max_wading_m
+            )
         if origin_node_id not in graph or target_node_id not in graph:
             return None
         if not nx.has_path(graph, origin_node_id, target_node_id):
@@ -285,13 +301,20 @@ class DynamicRouteAgent(BaseAgent):
     async def run_logic(self, message: AgentMessage) -> AgentResult:
         assignments = list(message.payload.get("assignments", []))
         routed_ops: list[dict[str, Any]] = []
+        graph_cache: dict[float, nx.DiGraph] = {}
 
         for item in assignments:
+            wading = float(item["max_wading_m"])
+            if wading not in graph_cache:
+                graph_cache[wading] = await build_flood_graph(
+                    self.db, message.scenario_id, max_wading_m=wading
+                )
             route_info = await self.compute_routes_for_vehicle(
                 scenario_id=message.scenario_id,
                 origin_node_id=item["depot_node_id"],
                 target_node_id=item["target_node_id"],
-                max_wading_m=float(item["max_wading_m"]),
+                max_wading_m=wading,
+                graph=graph_cache[wading],
             )
             if route_info is None:
                 continue

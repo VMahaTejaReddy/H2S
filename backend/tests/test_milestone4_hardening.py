@@ -319,16 +319,31 @@ def test_rollback_when_no_vehicle_or_no_flood_safe_route(tmp_path: Path) -> None
 
 
 def test_security_headers_and_no_secret_leakage(tmp_path: Path) -> None:
-    """Verify CORS restrictions, no leaked Gemini secrets, and masked 500 errors."""
+    """Verify CORS restrictions, defensive HTTP headers, query bounds, and no leaked secrets."""
     app = create_app(_test_settings(tmp_path, gemini_key="SUPER-SECRET-DEMO-KEY", llm_mode="gemini"))
     with TestClient(app) as client:
-        health = client.get("/api/v1/health").json()
+        health_resp = client.get("/api/v1/health")
+        assert health_resp.headers.get("x-content-type-options") == "nosniff"
+        assert health_resp.headers.get("x-frame-options") == "DENY"
+        assert health_resp.headers.get("cache-control") == "no-store"
+
+        health = health_resp.json()
         health_dump = str(health)
         assert "SUPER-SECRET-DEMO-KEY" not in health_dump
         assert health["gemini_configured"] is True
 
         snap = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot").json()
         assert "SUPER-SECRET-DEMO-KEY" not in str(snap)
+
+        # Oversized execution filter rejected with 422
+        too_long = "A" * 100
+        assert (
+            client.get(
+                f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/executions",
+                params={"agent_id": too_long},
+            ).status_code
+            == 422
+        )
 
         # Verify CORS does not allow arbitrary wildcard origins with credentials
         preflight = client.options(

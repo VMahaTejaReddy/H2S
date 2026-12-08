@@ -171,6 +171,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-Idempotency-Key"],
     )
 
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next: Any) -> Any:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.url.path.startswith(cfg.api_prefix):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
@@ -406,8 +416,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def list_executions(
         scenario_id: str,
         request: Request,
-        agent_id: str | None = None,
-        trace_id: str | None = None,
+        agent_id: str | None = Query(default=None, max_length=80),
+        trace_id: str | None = Query(default=None, max_length=80),
         limit: int = Query(default=100, ge=1, le=500),
     ) -> list[dict[str, Any]]:
         """Query persisted agent execution logs with optional filters."""

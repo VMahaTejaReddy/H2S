@@ -7,6 +7,7 @@ import type {
   IncidentItem,
   VehicleItem,
 } from "../../types/domain";
+import { parseStringArray } from "../../utils/json";
 
 interface ApprovalQueueProps {
   approvals: ApprovalItem[];
@@ -16,15 +17,6 @@ interface ApprovalQueueProps {
   vehicles: VehicleItem[];
   onDecide: (approvalId: string, decision: "APPROVED" | "REJECTED", note: string) => Promise<void>;
   busy: boolean;
-}
-
-function parseJsonArray(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
 }
 
 export function ApprovalQueue({
@@ -62,13 +54,13 @@ export function ApprovalQueue({
           </div>
         ) : (
           pending.map((item) => {
-            const rules = parseJsonArray(item.rules_triggered_json);
+            const rules = parseStringArray(item.rules_triggered_json);
             const disp = dispatchMap.get(item.dispatch_id);
             const inc = disp ? incidentMap.get(disp.incident_id) : undefined;
             const alloc = disp ? allocationMap.get(disp.allocation_id) : undefined;
             const veh = disp ? vehicleMap.get(disp.vehicle_id) : undefined;
-            const primaryRoute = disp ? parseJsonArray(disp.primary_route_json) : [];
-            const backupRoute = disp ? parseJsonArray(disp.backup_route_json) : [];
+            const primaryRoute = disp ? parseStringArray(disp.primary_route_json) : [];
+            const backupRoute = disp ? parseStringArray(disp.backup_route_json) : [];
 
             return (
               <article
@@ -150,6 +142,7 @@ export function ApprovalQueue({
                   Authorization note
                   <input
                     type="text"
+                    aria-label={`Authorization note for ${item.id}`}
                     value={notes[item.id] ?? ""}
                     onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })}
                     placeholder="Optional commander note..."
