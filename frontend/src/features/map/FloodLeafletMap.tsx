@@ -54,7 +54,13 @@ export function FloodLeafletMap({
     mapRef.current = map;
     overlayRef.current = overlay;
 
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(containerRef.current);
+
     return () => {
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
       overlayRef.current = null;
