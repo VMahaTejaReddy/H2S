@@ -129,11 +129,45 @@ npm run build
 
 ## H. Five-Minute Hackathon Demo
 
-Follow the step-by-step presenter script, expected KPI table, and backup procedures in [docs/HACKATHON_DEMO_RUNBOOK.md](docs/HACKATHON_DEMO_RUNBOOK.md):
+Follow the step-by-step presenter script, expected KPI table, and backup procedures in [docs/HACKATHON_DEMO_RUNBOOK.md](docs/HACKATHON_DEMO_RUNBOOK.md) (and slides in [RESQ_SWARM_HACKATHON_PRESENTATION.pptx](RESQ_SWARM_HACKATHON_PRESENTATION.pptx)):
 1. Reset seeded scenario (**Operation Adyar Lifeline**, `Tick 0`).
 2. Submit **`Adyar Trauma SOS`** → watch 19-component swarm allocate `48` units and hold `3` dispatches at `AWAITING_APPROVAL`.
 3. Inspect `Swarm (19)` execution durations and approve the `3` staged dispatches in `Approvals`.
 4. Click **`Close Velachery Rd`** while vehicles are `EN_ROUTE`, then step `5` ticks → observe live `NetworkX` rerouting (`Rerouted: 2`), evacuation alert detection, and completed deliveries (`Delivered: 3`, `Agent Runs: 85`).
+
+---
+
+## Screenshots & Visual Walkthrough
+
+### 1. Baseline Command Centre (`Tick 0`, `READY`)
+Initial simulated Chennai Adyar Basin network (`14` nodes, `34` directed corridors, `9` depot inventory items, `3` relief suppliers, `5` vehicles, `2` seeded incidents):
+
+![Baseline Command Centre](docs/screenshots/01_command_centre.png)
+
+### 2. SOS Intake & Mandatory Human Approval Gate (`Pending Approvals: 3`)
+After submitting **Adyar Trauma SOS**, the swarm reserves `48` units across depots, computes `NetworkX` primary (cyan) and backup (dashed indigo) routes, validates cold-chain SLA margins, and holds all `3` dispatches at `AWAITING_APPROVAL`:
+
+![Human Approval Queue](docs/screenshots/02_approval_queue.png)
+
+### 3. Dynamic Road Closure & NetworkX Rerouting (`Close Velachery Rd`)
+Closing `Velachery Main Road (E10)` while dispatches are `EN_ROUTE` triggers `03.RoadClosureDetectionAgent` and `13.DynamicRouteAgent` to compute live detours via `Kathipara Cloverleaf` (`Rerouted: 2`):
+
+![Dynamic Road Closure and Rerouting](docs/screenshots/03_dynamic_reroute_map.png)
+
+### 4. Live 19-Component Swarm Monitor (`00 + 01–18`)
+Displays `00 · COORDINATOR (SwarmOrchestratorAgent)` separated from the `18` specialist agents (`01–18`), showing real SQLite `duration_ms` timings and filterable execution trace logs:
+
+![Swarm 19 Component Monitor](docs/screenshots/04_swarm_monitor.png)
+
+### 5. Completed Deliveries, Persistent Reroute KPI & Inventory Ledger (`Tick 5`)
+All `3` approved dispatches reach `DELIVERED` (`Delivered: 3`, `Rerouted: 2` persisted, `Closed Roads: 4`, `Agent Runs: 85`), while `05.EvacuationZoneAgent` flags a new flood evacuation alert (`Pending Approvals: 1`):
+
+![Final Delivery and Audit State](docs/screenshots/05_delivery_and_audit.png)
+
+### 6. Mobile Responsive Command View (`390×844`)
+Zero horizontal overflow, keyboard skip-link support, and accessible focus indicators across mobile and desktop viewports:
+
+![Mobile Responsive Layout](docs/screenshots/06_mobile_responsive.png)
 
 ---
 
