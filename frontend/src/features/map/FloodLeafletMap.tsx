@@ -127,6 +127,7 @@ export function FloodLeafletMap({
           fillColor: "#0284c7",
           fillOpacity: Math.min(0.45, 0.1 + node.flood_depth_m * 0.22),
           weight: 1,
+          interactive: false,
         }).addTo(layer);
       }
 
@@ -154,6 +155,17 @@ export function FloodLeafletMap({
       })
         .bindTooltip(`${veh.callsign} (${veh.vehicle_type}) · ${veh.status} · Fuel ${veh.fuel_pct}%`)
         .addTo(layer);
+    }
+
+    // Keep decorative vector paths out of keyboard tab order while preserving hover tooltips
+    // and keeping Leaflet zoom/attribution/pan controls keyboard-accessible.
+    const overlayPane = mapRef.current?.getPanes().overlayPane;
+    if (overlayPane) {
+      overlayPane.querySelectorAll("svg, path").forEach((el) => {
+        el.setAttribute("tabindex", "-1");
+        el.setAttribute("focusable", "false");
+        el.setAttribute("aria-hidden", "true");
+      });
     }
   }, [nodes, edges, vehicles, dispatches]);
 

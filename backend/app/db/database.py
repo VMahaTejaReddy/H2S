@@ -30,6 +30,15 @@ class DatabaseManager:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         async with self.connect() as conn:
             await conn.executescript(SCHEMA_SQL)
+            # Idempotent lightweight column migration for pre-existing local DBs
+            cols = {
+                row["name"]
+                for row in await (await conn.execute("PRAGMA table_info(dispatches);")).fetchall()
+            }
+            if "reroute_count" not in cols:
+                await conn.execute(
+                    "ALTER TABLE dispatches ADD COLUMN reroute_count INTEGER NOT NULL DEFAULT 0;"
+                )
             await conn.commit()
 
     @asynccontextmanager

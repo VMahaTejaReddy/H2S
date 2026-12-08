@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS dispatches (
     risk_score REAL NOT NULL,
     google_maps_url TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'AWAITING_APPROVAL',
+    reroute_count INTEGER NOT NULL DEFAULT 0,
     idempotency_key TEXT UNIQUE NOT NULL,
     created_at TEXT NOT NULL
 );

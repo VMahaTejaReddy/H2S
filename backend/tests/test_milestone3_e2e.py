@@ -153,7 +153,9 @@ def test_e2e_flood_response_rerouting_approval_and_delivery(tmp_path: Path) -> N
             d for d in final_snap["dispatches"] if d["id"] == target_dispatch["id"]
         )
         assert final_disp["status"] == "DELIVERED"
+        assert final_disp["reroute_count"] >= 1
         assert final_snap["kpis"]["delivered_dispatches"] >= 1
+        assert final_snap["kpis"]["rerouted_dispatches"] >= 1
 
         # Verify road closure, NetworkX reroute, approval, and delivery appear in audit logs
         audit_actions = {a["action"] for a in final_snap["audit_logs"]}
@@ -225,3 +227,71 @@ def test_comms_agent_gemini_fallback(tmp_path: Path) -> None:
         assert len(execs) >= 1
         assert execs[0]["execution_mode"] == "GEMINI_FALLBACK"
         assert execs[0]["status"] == "SUCCESS"
+
+
+def test_repeated_reroutes_count_as_one_unique_rerouted_dispatch(tmp_path: Path) -> None:
+    """Verify REROUTED -> DELIVERED preserves KPI and repeated reroutes count as 1 dispatch."""
+    app = create_app(_test_settings(tmp_path))
+    with TestClient(app) as client:
+        # Stage SOS at HOSP-ADYAR (assigns DEPOT-TAMBARAM -> JUNC-KATHIPARA -> ...)
+        client.post(
+            "/api/v1/incidents/ingest",
+            json={
+                "scenario_id": DEFAULT_SCENARIO_ID,
+                "raw_text": "Adyar hospital needs 10 trauma kits urgently",
+                "node_id": "HOSP-ADYAR",
+            },
+        )
+        snap0 = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot").json()
+        disp = next(d for d in snap0["dispatches"] if "HOSP-ADYAR" in d["primary_route_json"])
+        appr = next(a for a in snap0["approvals"] if a["dispatch_id"] == disp["id"])
+        client.post(
+            f"/api/v1/approvals/{appr['id']}/decide",
+            json={"decision": "APPROVED", "operator_name": "Ops", "note": "Go"},
+        )
+
+        # Reroute #1: close initial first edge (route[0] -> route[1])
+        route0 = json.loads(disp["primary_route_json"])
+        e1 = next(
+            e for e in snap0["edges"]
+            if e["from_node_id"] == route0[0] and e["to_node_id"] == route0[1]
+        )
+        client.post(
+            f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/inject-chaos",
+            json={"event_type": "CLOSE_ROAD", "target_id": e1["id"].split("-")[0]},
+        )
+        client.post(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/tick", json={"steps": 1})
+
+        snap1 = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot").json()
+        d1 = next(d for d in snap1["dispatches"] if d["id"] == disp["id"])
+        assert d1["status"] == "REROUTED"
+        assert d1["reroute_count"] == 1
+        assert snap1["kpis"]["rerouted_dispatches"] == 1
+
+        # Reroute #2: close the NEXT planned edge on the newly rerouted path!
+        route1 = json.loads(d1["primary_route_json"])
+        idx1 = int(d1["current_waypoint_idx"])
+        assert idx1 + 1 < len(route1)
+        e2 = next(
+            e for e in snap1["edges"]
+            if e["from_node_id"] == route1[idx1] and e["to_node_id"] == route1[idx1 + 1]
+        )
+        client.post(
+            f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/inject-chaos",
+            json={"event_type": "CLOSE_ROAD", "target_id": e2["id"].split("-")[0]},
+        )
+        client.post(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/tick", json={"steps": 1})
+
+        snap2 = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot").json()
+        d2 = next(d for d in snap2["dispatches"] if d["id"] == disp["id"])
+        assert d2["reroute_count"] == 2
+        # Multiple reroutes of the SAME dispatch must still count as 1 unique rerouted dispatch
+        assert snap2["kpis"]["rerouted_dispatches"] == 1
+
+        # Finish remaining ticks to DELIVERED and verify KPI persists
+        client.post(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/tick", json={"steps": 6})
+        snap3 = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot").json()
+        d3 = next(d for d in snap3["dispatches"] if d["id"] == disp["id"])
+        assert d3["status"] == "DELIVERED"
+        assert d3["reroute_count"] == 2
+        assert snap3["kpis"]["rerouted_dispatches"] == 1

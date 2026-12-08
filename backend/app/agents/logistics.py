@@ -435,7 +435,8 @@ class DispatchExecutionAgent(BaseAgent):
                         """
                         UPDATE dispatches
                         SET primary_route_json = ?, backup_route_json = ?,
-                            current_waypoint_idx = 0, eta_min = ?, risk_score = ?, status = 'REROUTED'
+                            current_waypoint_idx = 0, eta_min = ?, risk_score = ?,
+                            status = 'REROUTED', reroute_count = reroute_count + 1
                         WHERE id = ?
                         """,
                         (

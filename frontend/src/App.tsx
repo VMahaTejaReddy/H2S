@@ -65,6 +65,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <a
+        href="#command-panel"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[2000] focus:rounded focus:bg-sky-600 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:outline-none focus:ring-2 focus:ring-amber-300"
+      >
+        Skip to Command Panel
+      </a>
       <header className="border-b border-slate-800 bg-slate-900/90 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -83,14 +89,14 @@ export default function App() {
               type="button"
               disabled={busy}
               onClick={() => runAction(() => stepTick(1))}
-              className="rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white"
+              className="rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
               Step Tick (+1)
             </button>
             <button
               type="button"
               onClick={() => setAutoPoll((v) => !v)}
-              className={`rounded border px-3 py-1.5 text-xs font-semibold ${
+              className={`rounded border px-3 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                 autoPoll
                   ? "border-emerald-500 bg-emerald-950 text-emerald-200"
                   : "border-slate-700 bg-slate-800 text-slate-200"
@@ -102,7 +108,7 @@ export default function App() {
               type="button"
               disabled={busy}
               onClick={() => runAction(() => injectChaos("FLASH_FLOOD_SURGE", "SHELTER-SAIDAPET"))}
-              className="rounded border border-amber-700 bg-amber-950/70 hover:bg-amber-900 px-2.5 py-1.5 text-xs font-semibold text-amber-200"
+              className="rounded border border-amber-700 bg-amber-950/70 hover:bg-amber-900 px-2.5 py-1.5 text-xs font-semibold text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
               Inject Flood Surge
             </button>
@@ -110,7 +116,7 @@ export default function App() {
               type="button"
               disabled={busy}
               onClick={() => runAction(() => injectChaos("CLOSE_ROAD", "E10"))}
-              className="rounded border border-red-700 bg-red-950/70 hover:bg-red-900 px-2.5 py-1.5 text-xs font-semibold text-red-200"
+              className="rounded border border-red-700 bg-red-950/70 hover:bg-red-900 px-2.5 py-1.5 text-xs font-semibold text-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
               Close Velachery Rd
             </button>
@@ -121,7 +127,7 @@ export default function App() {
                 setAutoPoll(false);
                 void runAction(() => resetScenario("off"));
               }}
-              className="rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200"
+              className="rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
               Reset
             </button>
@@ -177,13 +183,18 @@ export default function App() {
             </div>
 
             {/* Command Sidebar */}
-            <aside className="lg:col-span-5 rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-3">
+            <aside
+              id="command-panel"
+              tabIndex={-1}
+              aria-label="Command Panel"
+              className="lg:col-span-5 rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            >
               <div role="tablist" aria-label="Command Views" className="flex gap-1 border-b border-slate-800 pb-2">
                 <button
                   role="tab"
                   aria-selected={activeTab === "approvals"}
                   onClick={() => setActiveTab("approvals")}
-                  className={`rounded px-2.5 py-1 text-xs font-semibold flex items-center gap-1.5 ${
+                  className={`rounded px-2.5 py-1 text-xs font-semibold flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                     activeTab === "approvals"
                       ? "bg-sky-600 text-white"
                       : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -198,7 +209,7 @@ export default function App() {
                   role="tab"
                   aria-selected={activeTab === "logistics"}
                   onClick={() => setActiveTab("logistics")}
-                  className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                  className={`rounded px-2.5 py-1 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                     activeTab === "logistics"
                       ? "bg-sky-600 text-white"
                       : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -210,7 +221,7 @@ export default function App() {
                   role="tab"
                   aria-selected={activeTab === "swarm"}
                   onClick={() => setActiveTab("swarm")}
-                  className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                  className={`rounded px-2.5 py-1 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                     activeTab === "swarm"
                       ? "bg-sky-600 text-white"
                       : "bg-slate-800 text-slate-300 hover:bg-slate-700"

@@ -434,7 +434,7 @@ class AuditAnalyticsAgent(BaseAgent):
             rerouted_disp = (
                 await (
                     await conn.execute(
-                        "SELECT COUNT(*) FROM dispatches WHERE scenario_id = ? AND status = 'REROUTED'",
+                        "SELECT COUNT(*) FROM dispatches WHERE scenario_id = ? AND (reroute_count > 0 OR status = 'REROUTED')",
                         (scenario_id,),
                     )
                 ).fetchone()
