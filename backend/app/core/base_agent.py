@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -12,6 +14,8 @@ from uuid import uuid4
 from app.core.contracts import AgentExecutionRecord, AgentMessage, ExecutionMode
 from app.core.dispatcher import EventDispatcher
 from app.db.database import DatabaseManager, utc_now_iso
+
+logger = logging.getLogger("flood_swarm.agent")
 
 
 @dataclass
@@ -39,6 +43,19 @@ class BaseAgent(ABC):
     async def run_logic(self, message: AgentMessage) -> AgentResult:
         """Execute actual domain logic for this agent."""
 
+    async def _safe_record_execution(self, record: AgentExecutionRecord) -> None:
+        """Persist execution record without masking domain errors on invalid scenario_id."""
+        try:
+            await self.dispatcher.record_execution(record)
+        except sqlite3.IntegrityError as exc:
+            logger.warning(
+                "Skipped execution log for agent=%s scenario=%s trace=%s due to integrity error: %s",
+                self.agent_id,
+                record.scenario_id,
+                record.trace_id,
+                exc,
+            )
+
     async def execute(self, message: AgentMessage) -> AgentResult:
         """Execute run_logic, time actual duration_ms, and persist execution log."""
         start = time.perf_counter()
@@ -59,7 +76,7 @@ class BaseAgent(ABC):
                 output_summary=result.summary,
                 created_at=utc_now_iso(),
             )
-            await self.dispatcher.record_execution(record)
+            await self._safe_record_execution(record)
             return result
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
@@ -77,7 +94,7 @@ class BaseAgent(ABC):
                 error_msg=str(exc),
                 created_at=utc_now_iso(),
             )
-            await self.dispatcher.record_execution(record)
+            await self._safe_record_execution(record)
             raise
 
     async def write_audit(

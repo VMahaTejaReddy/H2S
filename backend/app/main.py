@@ -10,6 +10,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.agents.orchestrator import SwarmOrchestratorAgent
+from app.agents.registry import build_swarm_orchestrator
 from app.config import Settings, get_settings
 from app.db.database import DatabaseManager
 from app.db.seed import DEFAULT_SCENARIO_ID, seed_default_scenario
@@ -32,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await seed_default_scenario(db, llm_mode=cfg.llm_mode, force_reset=False)
         app.state.settings = cfg
         app.state.db = db
+        app.state.orchestrator = build_swarm_orchestrator(db, cfg)
         yield
 
     app = FastAPI(
@@ -52,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Verify SQLite WAL readiness and runtime configuration."""
         database: DatabaseManager = request.app.state.db
         runtime_cfg: Settings = request.app.state.settings
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        registered = orchestrator.registered_ids()
         async with database.connect() as conn:
             cursor = await conn.execute("PRAGMA journal_mode;")
             mode_row = await cursor.fetchone()
@@ -64,6 +69,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "scenario_count": scenario_count,
             "llm_mode": runtime_cfg.llm_mode,
             "gemini_configured": runtime_cfg.gemini_available,
+            "registered_components_count": len(registered),
+            "registered_components": registered,
             "registered_components_target": 19,
         }
 

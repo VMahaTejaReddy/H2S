@@ -93,6 +93,9 @@ def test_api_health_snapshot_and_reset(tmp_path: Path) -> None:
         assert health["status"] == "ok"
         assert health["llm_mode"] == "off"
         assert health["gemini_configured"] is False
+        assert health["registered_components_count"] == 11
+        assert len(health["registered_components"]) == 11
+        assert health["registered_components_target"] == 19
 
         snap_resp = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot")
         assert snap_resp.status_code == 200

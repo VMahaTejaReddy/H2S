@@ -348,4 +348,17 @@ def test_failure_handling_and_dependency_order(tmp_path: Path) -> None:
         persisted_agents = [r["agent_id"] for r in exec_rows]
         assert persisted_agents == [*expected_order, "00.SwarmOrchestratorAgent"]
 
+        # 3. Invalid scenario_id must surface domain ValueError rather than SQLite FK IntegrityError
+        hydro_agent = orch.agents["02.FloodHydrologyAgent"]
+        with pytest.raises(ValueError, match="Unknown scenario"):
+            await hydro_agent.execute(
+                AgentMessage(
+                    scenario_id="non-existent-scenario",
+                    trace_id="trace-bad-scenario",
+                    sender="API",
+                    recipient=hydro_agent.agent_id,
+                    payload={"advance_tick": True},
+                )
+            )
+
     asyncio.run(_run())
