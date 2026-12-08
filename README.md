@@ -170,18 +170,18 @@ After **Adyar Trauma SOS**, `48` units are reserved, primary (cyan) & backup (da
 
 ![Human Approval Queue](docs/screenshots/02_approval_queue.png)
 
-### 3. Dynamic Road Closure & NetworkX Rerouting (`Close Velachery Rd`)
-Closing `Velachery Main Road (E10)` triggers `03.RoadClosureDetectionAgent` and `13.DynamicRouteAgent` to compute live detours via `Kathipara Cloverleaf` (`Rerouted: 2`):
+### 3. Dynamic Road Closure & NetworkX Rerouting — Intermediate Run (`Close Velachery Rd`)
+Closing `Velachery Main Road (E10)` triggers `03.RoadClosureDetectionAgent` and `13.DynamicRouteAgent` to compute live detours via `Kathipara Cloverleaf`. In this intermediate rehearsal state (after approving `2` of the `3` initial dispatches and advancing to `Tick 5`), `Delivered: 2`, `Rerouted: 1`, `Closed Roads: 4`, and `Agent Runs: 76`, while a new automated shelter evacuation alert remains gated at `Pending Approvals: 1`:
 
 ![Dynamic Road Closure and Rerouting](docs/screenshots/03_dynamic_reroute_map.png)
 
-### 4. Live 19-Component Swarm Monitor (`00 + 01–18`)
-Separates `00 · COORDINATOR (SwarmOrchestratorAgent)` from all `18` specialist agents (`01–18`) with measured `duration_ms` timings and filterable execution logs:
+### 4. Live 19-Component Swarm Monitor (`00 + 01–18`, Full `Tick 5` Run)
+Separates `00 · COORDINATOR (SwarmOrchestratorAgent)` from all `18` specialist agents (`01–18`) with measured `duration_ms` timings and filterable execution logs (`Delivered: 3`, `Rerouted: 2`, `Closed Roads: 4`, `Agent Runs: 85`):
 
 ![Swarm 19 Component Monitor](docs/screenshots/04_swarm_monitor.png)
 
-### 5. Completed Deliveries, Persistent Reroute KPI & Inventory (`Tick 5`)
-All `3` approved dispatches reach `DELIVERED` (`Delivered: 3`, `Rerouted: 2` persisted, `Closed Roads: 4`, `Agent Runs: 85`) while `05.EvacuationZoneAgent` flags a new flood alert (`Pending Approvals: 1`):
+### 5. Completed Deliveries, Persistent Reroute KPI & Inventory (Full `Tick 5` Run)
+Approving all `3` initial dispatches before `Close Velachery Rd` drives every initial mission to `DELIVERED` (`Delivered: 3`, `Rerouted: 2` persisted, `Closed Roads: 4`, `Agent Runs: 85`) while `05.EvacuationZoneAgent` flags a new flood alert (`Pending Approvals: 1`):
 
 ![Final Delivery and Audit State](docs/screenshots/05_delivery_and_audit.png)
 
@@ -190,8 +190,8 @@ Clean vertical stacking, visible focus indicators, and zero horizontal overflow:
 
 ![Mobile Responsive Layout](docs/screenshots/06_mobile_responsive.png)
 
-### 7. Satellite Map View (`Street / Satellite` Layer Toggle)
-Switching the map header toggle to **Satellite** overlays live flood zones, road closures (`Velachery Rd`), active vehicles, and `NetworkX` detours over high-resolution **Esri World Imagery** satellite terrain:
+### 7. Satellite Map View (`Street / Satellite` Layer Toggle, `Tick 2`)
+Switching the map header toggle to **Satellite** overlays live flood zones, closed `Velachery Rd`, active vehicles, and `NetworkX` detours (`Tick 2`, `Delivered: 1`, `Rerouted: 2`, `Closed Roads: 2`, `Agent Runs: 46`) over high-resolution **Esri World Imagery** satellite terrain:
 
 ![Satellite Map View](docs/screenshots/07_satellite_view.png)
 

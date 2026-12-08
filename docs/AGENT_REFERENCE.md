@@ -1,6 +1,6 @@
 # RESQ SWARM — Agent Reference (19 Registered Components)
 
-All 19 components subclass `BaseAgent` ([base_agent.py](file:///d:/Vibe%20Coding/H2S/backend/app/core/base_agent.py)), receive structured `AgentMessage` envelopes ([contracts.py](file:///d:/Vibe%20Coding/H2S/backend/app/core/contracts.py)), and record measured execution telemetry into SQLite (`agent_executions`).
+All 19 components subclass `BaseAgent` ([base_agent.py](../backend/app/core/base_agent.py)), receive structured `AgentMessage` envelopes ([contracts.py](../backend/app/core/contracts.py)), and record measured execution telemetry into SQLite (`agent_executions`).
 
 ---
 

@@ -69,9 +69,9 @@ flowchart TB
 
 ## 2. Component Responsibilities & Registry
 
-- **Agent Registry ([registry.py](file:///d:/Vibe%20Coding/H2S/backend/app/agents/registry.py))**: `build_swarm_orchestrator(db, settings)` instantiates `00.SwarmOrchestratorAgent` and registers all 18 specialist agents (`01–18`) at FastAPI startup (`lifespan`), enabling `/api/v1/health` and `/api/v1/agents` to report live registration (`19/19`) and actual SQLite run statistics.
-- **BaseAgent Telemetry ([base_agent.py](file:///d:/Vibe%20Coding/H2S/backend/app/core/base_agent.py))**: Every component inherits `BaseAgent.execute(AgentMessage)`, which times `run_logic()` via `time.perf_counter()`, records `SUCCESS`/`FAILED`, `execution_mode` (`DETERMINISTIC`, `GEMINI`, `GEMINI_FALLBACK`), `tokens_used`, `input_summary`, `output_summary`, and `error_msg` into `agent_executions`, and guards `sqlite3.IntegrityError` so invalid `scenario_id` calls surface domain errors cleanly.
-- **EventDispatcher ([dispatcher.py](file:///d:/Vibe%20Coding/H2S/backend/app/core/dispatcher.py))**: Logs structured `AgentMessage` envelopes, notifies optional observer hooks (extensible for future WebSockets), and writes `agent_executions` rows.
+- **Agent Registry ([registry.py](../backend/app/agents/registry.py))**: `build_swarm_orchestrator(db, settings)` instantiates `00.SwarmOrchestratorAgent` and registers all 18 specialist agents (`01–18`) at FastAPI startup (`lifespan`), enabling `/api/v1/health` and `/api/v1/agents` to report live registration (`19/19`) and actual SQLite run statistics.
+- **BaseAgent Telemetry ([base_agent.py](../backend/app/core/base_agent.py))**: Every component inherits `BaseAgent.execute(AgentMessage)`, which times `run_logic()` via `time.perf_counter()`, records `SUCCESS`/`FAILED`, `execution_mode` (`DETERMINISTIC`, `GEMINI`, `GEMINI_FALLBACK`), `tokens_used`, `input_summary`, `output_summary`, and `error_msg` into `agent_executions`, and guards `sqlite3.IntegrityError` so invalid `scenario_id` calls surface domain errors cleanly.
+- **EventDispatcher ([dispatcher.py](../backend/app/core/dispatcher.py))**: Logs structured `AgentMessage` envelopes, notifies optional observer hooks (extensible for future WebSockets), and writes `agent_executions` rows.
 
 ---
 
@@ -138,7 +138,7 @@ flowchart LR
 
 ## 5. Gemini Integration & Deterministic Fallback
 
-- [gemini_gateway.py](file:///d:/Vibe%20Coding/H2S/backend/app/core/gemini_gateway.py) calls `generativelanguage.googleapis.com` exclusively from the backend using `x-goog-api-key` headers (`timeout=8.0s`).
+- [gemini_gateway.py](../backend/app/core/gemini_gateway.py) calls `generativelanguage.googleapis.com` exclusively from the backend using `x-goog-api-key` headers (`timeout=8.0s`).
 - `01.SosIntakeAgent` wraps raw text in `<sos_text>` delimiters and strictly validates returned JSON via `_validate_gemini_sos()` (known node ID, valid SKU, clamped integers).
 - Any missing key, HTTP error (`401`/`429`), timeout, network error, or invalid schema triggers `GEMINI_FALLBACK` and a 3-failure circuit breaker.
 
@@ -146,7 +146,7 @@ flowchart LR
 
 ## 6. Database Persistence & Audit Trail
 
-13 SQLite WAL tables ([schema.py](file:///d:/Vibe%20Coding/H2S/backend/app/db/schema.py)):
+13 SQLite WAL tables ([schema.py](../backend/app/db/schema.py)):
 - **Domain & Graph**: `scenarios`, `map_nodes`, `map_edges`, `incidents`, `inventory_items`, `suppliers`, `vehicles`
 - **Operations & Governance**: `allocations`, `dispatches` (including `reroute_count`), `approvals`, `idempotency_records`
 - **Observability**: `agent_executions`, `audit_logs`

@@ -21,7 +21,7 @@ This demo proves 10 end-to-end capabilities in under 5 minutes using **100% dete
 ## 2. Seeded Scenario Details (Simulated Data)
 
 - **Scenario ID**: `flood-adyar-01` (*Operation Adyar Lifeline — Chennai Adyar River Basin*)
-- **Note**: All node flood depths, road statuses, inventory counts, suppliers, vehicles, and SOS distress calls are **synthetic simulated hackathon data** seeded deterministically by [seed.py](file:///d:/Vibe%20Coding/H2S/backend/app/db/seed.py).
+- **Note**: All node flood depths, road statuses, inventory counts, suppliers, vehicles, and SOS distress calls are **synthetic simulated hackathon data** seeded deterministically by [seed.py](../backend/app/db/seed.py).
 - **Network Topology**: 14 nodes (3 Depots, 2 Hospitals, 3 Flood Shelters, 3 Suppliers, 3 Road Junctions) and 34 directed corridors (`E01–E17` bidirectional), with offline Open Location Codes (Plus Codes).
 - **Seeded Fleet (5 units)**: `BOAT-01` (`2.50m` wading), `TRUCK-01` (`0.85m`, cold-chain), `AMB-01` (`0.45m`, cold-chain), `TRUCK-02` (`0.85m`), `DRONE-01` (`9.99m`, `25kg`, cold-chain).
 - **Seeded Incidents (2)**:
