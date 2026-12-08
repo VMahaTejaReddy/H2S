@@ -1,4 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+
+type MapBaseLayer = "street" | "satellite";
+
+const TILE_LAYERS: Record<MapBaseLayer, { url: string; attribution: string; maxZoom: number }> = {
+  street: {
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 18,
+  },
+  satellite: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics",
+    maxZoom: 18,
+  },
+};
 import L from "leaflet";
 import type { DispatchItem, MapEdge, MapNode, VehicleItem } from "../../types/domain";
 import { parseStringArray } from "../../utils/json";
@@ -27,6 +42,8 @@ export function FloodLeafletMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const overlayRef = useRef<L.LayerGroup | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const [baseLayer, setBaseLayer] = useState<MapBaseLayer>("street");
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -35,12 +52,6 @@ export function FloodLeafletMap({
       zoom: 12,
       zoomControl: true,
     });
-
-    // Optional OpenStreetMap tiles; dark slate grid canvas stays usable when offline
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 18,
-    }).addTo(map);
 
     const overlay = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -56,8 +67,22 @@ export function FloodLeafletMap({
       map.remove();
       mapRef.current = null;
       overlayRef.current = null;
+      tileLayerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    tileLayerRef.current?.remove();
+    const spec = TILE_LAYERS[baseLayer];
+    // Optional public map tiles; dark slate grid canvas stays usable when offline
+    tileLayerRef.current = L.tileLayer(spec.url, {
+      attribution: spec.attribution,
+      maxZoom: spec.maxZoom,
+    }).addTo(map);
+  }, [baseLayer]);
 
   useEffect(() => {
     const layer = overlayRef.current;
@@ -219,7 +244,33 @@ export function FloodLeafletMap({
         <div className="font-semibold uppercase tracking-wider text-slate-200">
           Live Operations Map · Chennai Adyar Basin
         </div>
-        <div className="flex items-center gap-3 text-[11px] font-mono text-slate-300">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-300">
+          <div className="inline-flex rounded-md border border-slate-700 bg-slate-950 p-0.5" role="group" aria-label="Map base layer">
+            <button
+              type="button"
+              onClick={() => setBaseLayer("street")}
+              aria-pressed={baseLayer === "street"}
+              className={`rounded px-2 py-0.5 font-sans text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                baseLayer === "street"
+                  ? "bg-slate-700 text-white"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Street
+            </button>
+            <button
+              type="button"
+              onClick={() => setBaseLayer("satellite")}
+              aria-pressed={baseLayer === "satellite"}
+              className={`rounded px-2 py-0.5 font-sans text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                baseLayer === "satellite"
+                  ? "bg-emerald-600 text-white"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Satellite
+            </button>
+          </div>
           <span>Open: {Math.round(openRoads)}</span>
           <span className="text-amber-300">Waterlogged: {Math.round(waterloggedRoads)}</span>
           <span className="text-red-300">Closed: {Math.round(closedRoads)}</span>

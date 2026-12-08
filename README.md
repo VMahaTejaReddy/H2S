@@ -101,7 +101,7 @@ flowchart LR
 | Layer | Stack |
 | :--- | :--- |
 | **Frontend** | React 18, Vite, TypeScript, Tailwind CSS |
-| **Maps & Addressing** | Leaflet + OpenStreetMap tiles *(dark grid fallback offline)* + pure-Python Open Location Code (Plus Codes) |
+| **Maps & Addressing** | Leaflet with **Street** (OpenStreetMap) / **Satellite** (Esri World Imagery) layer toggle *(dark grid fallback offline)* + pure-Python Open Location Code (Plus Codes) |
 | **Backend & Routing** | Python 3.11+ (tested 3.14.7), FastAPI, Uvicorn, Pydantic v2, `NetworkX`, `httpx` |
 | **Database** | SQLite (WAL mode via `aiosqlite`, 13 tables including `idempotency_records`) |
 | **Optional AI** | Google Gemini REST API (`gemini-2.5-flash`, backend-only, disabled by default) |
@@ -167,6 +167,11 @@ Clean vertical stacking, visible focus indicators, and zero horizontal overflow:
 
 ![Mobile Responsive Layout](docs/screenshots/06_mobile_responsive.png)
 
+### 7. Satellite Map View (`Street / Satellite` Layer Toggle)
+Switching the map header toggle to **Satellite** overlays live flood zones, road closures (`Velachery Rd`), active vehicles, and `NetworkX` detours over high-resolution **Esri World Imagery** satellite terrain:
+
+![Satellite Map View](docs/screenshots/07_satellite_view.png)
+
 ---
 
 ## 11. Installation, Startup & Demo Instructions
@@ -204,7 +209,7 @@ cd ..\frontend; npm test; npm run build
 2. **No Operator Authentication**: Single-operator local console without user/JWT authentication or multi-role RBAC.
 3. **Single-Node SQLite**: Uses `BEGIN IMMEDIATE` WAL locking for local concurrency rather than multi-host distributed writes.
 4. **Live Gemini Endpoint Unverified**: Offline mode, mocked `200` responses, and `7` failure/fallback cases are tested; live calls to Google's production endpoint have not been verified.
-5. **OpenStreetMap Tile Connectivity**: Street tiles require internet to `tile.openstreetmap.org` (vector overlays work offline on the dark canvas).
+5. **Public Map Tile Connectivity**: Street (`tile.openstreetmap.org`) and Satellite (`server.arcgisonline.com`) tiles require internet access (all vector routes, vehicles, and flood overlays continue working offline on the dark grid canvas).
 6. **Future Roadmap**: WebSocket push via `EventDispatcher` hooks, live river-gauge/IoT feeds, commander RBAC, and live free-tier Gemini benchmarking.
 
 ---
