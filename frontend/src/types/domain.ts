@@ -60,6 +60,17 @@ export interface InventoryItem {
   max_transit_min: number;
 }
 
+export interface SupplierItem {
+  id: string;
+  node_id: string;
+  name: string;
+  supplier_type: string;
+  sku: string;
+  qty_available: number;
+  unit_cost_inr: number;
+  lead_time_min: number;
+}
+
 export interface VehicleItem {
   id: string;
   callsign: string;
@@ -74,10 +85,20 @@ export interface VehicleItem {
   status: string;
 }
 
+export interface AllocationItem {
+  id: string;
+  incident_id: string;
+  depot_node_id: string;
+  sku: string;
+  quantity: number;
+  status: "RESERVED" | "IN_TRANSIT" | "DELIVERED" | "RELEASED";
+}
+
 export interface DispatchItem {
   id: string;
   incident_id: string;
   vehicle_id: string;
+  allocation_id: string;
   primary_route_json: string;
   backup_route_json: string;
   current_waypoint_idx: number;
@@ -85,6 +106,7 @@ export interface DispatchItem {
   risk_score: number;
   google_maps_url: string;
   status: string;
+  reroute_count: number;
 }
 
 export interface ApprovalItem {
@@ -117,6 +139,7 @@ export interface AgentExecutionLog {
   status: string;
   duration_ms: number;
   output_summary: string;
+  error_msg?: string | null;
   created_at: string;
 }
 
@@ -138,7 +161,9 @@ export interface SnapshotResponse {
   edges: MapEdge[];
   incidents: IncidentItem[];
   inventory: InventoryItem[];
+  suppliers: SupplierItem[];
   vehicles: VehicleItem[];
+  allocations: AllocationItem[];
   dispatches: DispatchItem[];
   approvals: ApprovalItem[];
   agent_executions: AgentExecutionLog[];
