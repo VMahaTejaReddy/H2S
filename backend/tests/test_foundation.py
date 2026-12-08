@@ -51,7 +51,7 @@ def test_schema_seed_and_idempotency(tmp_path: Path) -> None:
             edge_cnt = (await (await conn.execute("SELECT COUNT(*) FROM map_edges")).fetchone())[0]
             veh_cnt = (await (await conn.execute("SELECT COUNT(*) FROM vehicles")).fetchone())[0]
             assert node_cnt == 14
-            assert edge_cnt == 32
+            assert edge_cnt == 34
             assert veh_cnt == 5
 
         # Idempotent operation executes side effect strictly once
@@ -93,15 +93,15 @@ def test_api_health_snapshot_and_reset(tmp_path: Path) -> None:
         assert health["status"] == "ok"
         assert health["llm_mode"] == "off"
         assert health["gemini_configured"] is False
-        assert health["registered_components_count"] == 11
-        assert len(health["registered_components"]) == 11
+        assert health["registered_components_count"] == 19
+        assert len(health["registered_components"]) == 19
         assert health["registered_components_target"] == 19
 
         snap_resp = client.get(f"/api/v1/scenarios/{DEFAULT_SCENARIO_ID}/snapshot")
         assert snap_resp.status_code == 200
         snap = snap_resp.json()
         assert len(snap["nodes"]) == 14
-        assert len(snap["edges"]) == 32
+        assert len(snap["edges"]) == 34
         assert len(snap["inventory"]) == 9
         assert len(snap["suppliers"]) == 3
         assert len(snap["vehicles"]) == 5

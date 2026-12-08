@@ -107,6 +107,7 @@ async def seed_default_scenario(
             ("E14", "DEPOT-TNAGAR", "SUP-REDCROSS", "Egmore Relief Link", 2.4, 6.0, 0.80, 0.09),
             ("E15", "SUP-AKSHAYA", "JUNC-TARAMANI", "Perungudi Feeder", 2.0, 5.0, 0.75, 0.22),
             ("E16", "SUP-PHARMACOLD", "JUNC-KATHIPARA", "Mount Poonamallee Link", 3.0, 7.0, 0.85, 0.06),
+            ("E17", "DEPOT-TAMBARAM", "SHELTER-VELACHERY", "Tambaram-Velachery Radial", 7.5, 12.0, 0.80, 0.10),
         ]
 
         for cid, u, v, road_name, dist_km, travel_min, max_safe, depth in corridors:

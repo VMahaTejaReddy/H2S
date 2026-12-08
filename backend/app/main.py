@@ -1,18 +1,21 @@
-"""Minimal FastAPI application for Milestone 1 foundation verification."""
+"""FastAPI REST API for the Flood Emergency & Supply Chain Logistics Swarm."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.agents.governance import AuditAnalyticsAgent, HumanApprovalGateAgent
 from app.agents.orchestrator import SwarmOrchestratorAgent
 from app.agents.registry import build_swarm_orchestrator
 from app.config import Settings, get_settings
+from app.core.contracts import AgentMessage, MessageType
 from app.db.database import DatabaseManager
 from app.db.seed import DEFAULT_SCENARIO_ID, seed_default_scenario
 
@@ -20,7 +23,92 @@ from app.db.seed import DEFAULT_SCENARIO_ID, seed_default_scenario
 class ResetScenarioRequest(BaseModel):
     """Request payload for resetting the flood scenario."""
 
-    llm_mode: str = "off"
+    llm_mode: Literal["off", "gemini"] = "off"
+
+
+class TickRequest(BaseModel):
+    """Advance simulation by 1-10 discrete flood ticks."""
+
+    steps: int = Field(default=1, ge=1, le=10)
+
+
+class ChaosInjectRequest(BaseModel):
+    """Inject deterministic disaster disruption for live testing."""
+
+    event_type: Literal["FLASH_FLOOD_SURGE", "CLOSE_ROAD", "DEPOT_STOCKOUT"]
+    target_id: str | None = None
+    surge_delta_m: float = Field(default=0.65, ge=0.1, le=2.5)
+
+
+class SosIngestRequest(BaseModel):
+    """Ingest raw citizen SOS text or structured node emergency."""
+
+    scenario_id: str = DEFAULT_SCENARIO_ID
+    raw_text: str = Field(min_length=3, max_length=1000)
+    node_id: str | None = None
+    source_type: str = "SOS_TEXT"
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """Operator HITL approval/rejection decision."""
+
+    decision: Literal["APPROVED", "REJECTED"]
+    operator_name: str = Field(default="Commander", min_length=1, max_length=80)
+    note: str = Field(default="", max_length=300)
+    idempotency_key: str | None = None
+
+
+async def _ensure_scenario_exists(db: DatabaseManager, scenario_id: str) -> None:
+    async with db.connect() as conn:
+        row = await (
+            await conn.execute("SELECT id FROM scenarios WHERE id = ?", (scenario_id,))
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Scenario not found")
+
+
+async def _build_agent_stats(
+    db: DatabaseManager,
+    orchestrator: SwarmOrchestratorAgent,
+    scenario_id: str,
+) -> list[dict[str, Any]]:
+    async with db.connect() as conn:
+        rows = await (
+            await conn.execute(
+                """
+                SELECT agent_id,
+                       COUNT(*) AS run_count,
+                       SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END) AS success_count,
+                       SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END) AS error_count,
+                       COALESCE(AVG(duration_ms), 0.0) AS avg_duration_ms,
+                       COALESCE(MAX(created_at), '') AS last_run_at
+                FROM agent_executions
+                WHERE scenario_id = ?
+                GROUP BY agent_id
+                """,
+                (scenario_id,),
+            )
+        ).fetchall()
+    stats_map = {r["agent_id"]: dict(r) for r in rows}
+
+    all_components = [orchestrator, *orchestrator.agents.values()]
+    all_components.sort(key=lambda a: a.agent_id)
+    out: list[dict[str, Any]] = []
+    for comp in all_components:
+        s = stats_map.get(comp.agent_id, {})
+        out.append(
+            {
+                "agent_id": comp.agent_id,
+                "role": comp.role,
+                "uses_gemini": comp.uses_gemini,
+                "run_count": int(s.get("run_count", 0)),
+                "success_count": int(s.get("success_count", 0)),
+                "error_count": int(s.get("error_count", 0)),
+                "avg_duration_ms": round(float(s.get("avg_duration_ms", 0.0)), 3),
+                "last_run_at": s.get("last_run_at") or None,
+            }
+        )
+    return out
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -39,7 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=cfg.app_name,
-        version="0.1.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -52,7 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get(f"{cfg.api_prefix}/health")
     async def health(request: Request) -> dict[str, Any]:
-        """Verify SQLite WAL readiness and runtime configuration."""
+        """Verify SQLite WAL readiness, Gemini state, and all 19 registered components."""
         database: DatabaseManager = request.app.state.db
         runtime_cfg: Settings = request.app.state.settings
         orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
@@ -74,6 +162,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "registered_components_target": 19,
         }
 
+    @app.get(f"{cfg.api_prefix}/agents")
+    async def list_agents(
+        request: Request,
+        scenario_id: str = DEFAULT_SCENARIO_ID,
+    ) -> list[dict[str, Any]]:
+        """List all 19 registered components with genuine execution statistics."""
+        database: DatabaseManager = request.app.state.db
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        await _ensure_scenario_exists(database, scenario_id)
+        return await _build_agent_stats(database, orchestrator, scenario_id)
+
     @app.post(f"{cfg.api_prefix}/scenarios/reset")
     async def reset_scenario(
         payload: ResetScenarioRequest,
@@ -92,10 +191,206 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return {"scenario_id": scenario_id, "status": "RESET", "llm_mode": effective_llm}
 
+    @app.post(f"{cfg.api_prefix}/scenarios/{{scenario_id}}/tick")
+    async def advance_tick(
+        scenario_id: str,
+        payload: TickRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Advance discrete flood simulation by N ticks through Orchestrator 00."""
+        database: DatabaseManager = request.app.state.db
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        await _ensure_scenario_exists(database, scenario_id)
+
+        trace_ids: list[str] = []
+        last_output: dict[str, Any] = {}
+        for _ in range(payload.steps):
+            trace_id = f"trace-tick-{uuid4().hex[:8]}"
+            res = await orchestrator.execute(
+                AgentMessage(
+                    scenario_id=scenario_id,
+                    trace_id=trace_id,
+                    sender="API",
+                    recipient=orchestrator.agent_id,
+                    message_type=MessageType.COMMAND,
+                    payload={"trigger": "TICK", "advance_tick": True},
+                )
+            )
+            trace_ids.append(trace_id)
+            last_output = res.output
+
+        return {
+            "scenario_id": scenario_id,
+            "steps_executed": payload.steps,
+            "trace_ids": trace_ids,
+            "last_cycle": last_output,
+        }
+
+    @app.post(f"{cfg.api_prefix}/scenarios/{{scenario_id}}/inject-chaos")
+    async def inject_chaos(
+        scenario_id: str,
+        payload: ChaosInjectRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Inject flood surge, road closure, or depot stockout and trigger swarm response."""
+        database: DatabaseManager = request.app.state.db
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        await _ensure_scenario_exists(database, scenario_id)
+        trace_id = f"trace-chaos-{uuid4().hex[:8]}"
+
+        orch_payload: dict[str, Any] = {"trigger": "CHAOS_SURGE", "advance_tick": False}
+        if payload.event_type == "FLASH_FLOOD_SURGE":
+            orch_payload["surge_node_id"] = payload.target_id or "SHELTER-SAIDAPET"
+            orch_payload["surge_delta_m"] = payload.surge_delta_m
+        elif payload.event_type == "CLOSE_ROAD":
+            orch_payload["close_edge_prefix"] = payload.target_id or "E10"
+        elif payload.event_type == "DEPOT_STOCKOUT":
+            target_inv = payload.target_id or "INV-G-TRAUMA"
+            async with database.transaction() as conn:
+                await conn.execute(
+                    "UPDATE inventory_items SET qty_available = 2 WHERE id = ? AND scenario_id = ?",
+                    (target_inv, scenario_id),
+                )
+
+        res = await orchestrator.execute(
+            AgentMessage(
+                scenario_id=scenario_id,
+                trace_id=trace_id,
+                sender="API",
+                recipient=orchestrator.agent_id,
+                message_type=MessageType.COMMAND,
+                priority=0,
+                payload=orch_payload,
+            )
+        )
+        return {
+            "scenario_id": scenario_id,
+            "event_type": payload.event_type,
+            "trace_id": trace_id,
+            "result": res.output,
+        }
+
+    @app.post(f"{cfg.api_prefix}/incidents/ingest")
+    async def ingest_sos(
+        payload: SosIngestRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Ingest raw SOS text and execute full swarm pipeline up to HITL approval."""
+        database: DatabaseManager = request.app.state.db
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        await _ensure_scenario_exists(database, payload.scenario_id)
+
+        trace_id = f"trace-sos-{uuid4().hex[:8]}"
+        res = await orchestrator.execute(
+            AgentMessage(
+                scenario_id=payload.scenario_id,
+                trace_id=trace_id,
+                sender="API",
+                recipient=orchestrator.agent_id,
+                message_type=MessageType.COMMAND,
+                priority=0,
+                payload={
+                    "trigger": "SOS_INTAKE",
+                    "raw_text": payload.raw_text,
+                    "node_id": payload.node_id,
+                    "source_type": payload.source_type,
+                },
+            )
+        )
+        return {
+            "scenario_id": payload.scenario_id,
+            "trace_id": trace_id,
+            "stages_executed": res.output.get("stages_executed", []),
+        }
+
+    @app.post(f"{cfg.api_prefix}/approvals/{{approval_id}}/decide")
+    async def decide_approval(
+        approval_id: str,
+        payload: ApprovalDecisionRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Approve or reject a pending relief dispatch idempotently."""
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        gate: HumanApprovalGateAgent = orchestrator.agents["15.HumanApprovalGateAgent"]  # type: ignore[assignment]
+        trace_id = f"trace-hitl-{uuid4().hex[:8]}"
+        idem_key = payload.idempotency_key or f"hitl:{approval_id}:{payload.decision}"
+        try:
+            result = await gate.decide_approval(
+                approval_id=approval_id,
+                decision=payload.decision,
+                operator_name=payload.operator_name,
+                note=payload.note,
+                idempotency_key=idem_key,
+                trace_id=trace_id,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return result
+
+    @app.get(f"{cfg.api_prefix}/scenarios/{{scenario_id}}/executions")
+    async def list_executions(
+        scenario_id: str,
+        request: Request,
+        agent_id: str | None = None,
+        trace_id: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[dict[str, Any]]:
+        """Query persisted agent execution logs with optional filters."""
+        database: DatabaseManager = request.app.state.db
+        await _ensure_scenario_exists(database, scenario_id)
+
+        clauses = ["scenario_id = ?"]
+        params: list[Any] = [scenario_id]
+        if agent_id:
+            clauses.append("agent_id = ?")
+            params.append(agent_id)
+        if trace_id:
+            clauses.append("trace_id = ?")
+            params.append(trace_id)
+        params.append(limit)
+
+        query = f"""
+            SELECT * FROM agent_executions
+            WHERE {' AND '.join(clauses)}
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+        """
+        async with database.connect() as conn:
+            rows = await (await conn.execute(query, tuple(params))).fetchall()
+        return [dict(r) for r in rows]
+
+    @app.get(f"{cfg.api_prefix}/scenarios/{{scenario_id}}/audit")
+    async def list_audit_logs(
+        scenario_id: str,
+        request: Request,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[dict[str, Any]]:
+        """Query immutable audit logs."""
+        database: DatabaseManager = request.app.state.db
+        await _ensure_scenario_exists(database, scenario_id)
+        async with database.connect() as conn:
+            rows = await (
+                await conn.execute(
+                    """
+                    SELECT * FROM audit_logs
+                    WHERE scenario_id = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (scenario_id, limit),
+                )
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     @app.get(f"{cfg.api_prefix}/scenarios/{{scenario_id}}/snapshot")
     async def get_snapshot(scenario_id: str, request: Request) -> dict[str, Any]:
-        """Return consolidated REST polling snapshot for the flood scenario."""
+        """Return consolidated REST polling snapshot for the flood command dashboard."""
         database: DatabaseManager = request.app.state.db
+        orchestrator: SwarmOrchestratorAgent = request.app.state.orchestrator
+        audit_agent: AuditAnalyticsAgent = orchestrator.agents["18.AuditAnalyticsAgent"]  # type: ignore[assignment]
+
         async with database.connect() as conn:
             sc_cur = await conn.execute(
                 "SELECT * FROM scenarios WHERE id = ?", (scenario_id,)
@@ -108,7 +403,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 cur = await conn.execute(query, (scenario_id,))
                 return [dict(row) for row in await cur.fetchall()]
 
-            return {
+            snapshot = {
                 "scenario": dict(scenario),
                 "nodes": await fetch_all(
                     "SELECT * FROM map_nodes WHERE scenario_id = ? ORDER BY id"
@@ -132,18 +427,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "SELECT * FROM allocations WHERE scenario_id = ?"
                 ),
                 "dispatches": await fetch_all(
-                    "SELECT * FROM dispatches WHERE scenario_id = ?"
+                    "SELECT * FROM dispatches WHERE scenario_id = ? ORDER BY created_at DESC"
                 ),
                 "approvals": await fetch_all(
-                    "SELECT * FROM approvals WHERE scenario_id = ?"
+                    "SELECT * FROM approvals WHERE scenario_id = ? ORDER BY CASE WHEN status='PENDING' THEN 0 ELSE 1 END, created_at DESC"
                 ),
                 "agent_executions": await fetch_all(
-                    "SELECT * FROM agent_executions WHERE scenario_id = ? ORDER BY created_at DESC LIMIT 100"
+                    "SELECT * FROM agent_executions WHERE scenario_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100"
                 ),
                 "audit_logs": await fetch_all(
-                    "SELECT * FROM audit_logs WHERE scenario_id = ? ORDER BY created_at DESC LIMIT 50"
+                    "SELECT * FROM audit_logs WHERE scenario_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50"
                 ),
             }
+
+        snapshot["kpis"] = await audit_agent.compute_kpis(scenario_id)
+        snapshot["agents"] = await _build_agent_stats(database, orchestrator, scenario_id)
+        return snapshot
 
     return app
 

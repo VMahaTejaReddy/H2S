@@ -1,57 +1,252 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  decideApproval,
+  fetchSnapshot,
+  ingestSos,
+  injectChaos,
+  resetScenario,
+  stepTick,
+} from "./api/client";
+import { AccessibleBadge } from "./components/AccessibleBadge";
+import { ApprovalQueue } from "./features/approvals/ApprovalQueue";
+import { DispatchInventoryPanel } from "./features/logistics/DispatchInventoryPanel";
+import { FloodLeafletMap } from "./features/map/FloodLeafletMap";
+import { AgentMatrixView } from "./features/observability/AgentMatrixView";
+import type { SnapshotResponse } from "./types/domain";
 
-interface HealthResponse {
-  status: string;
-  database_journal_mode: string;
-  scenario_count: number;
-  llm_mode: string;
-  gemini_configured: boolean;
-  registered_components_target: number;
-}
+type RightTab = "approvals" | "logistics" | "swarm";
 
 export default function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [snapshot, setSnapshot] = useState<SnapshotResponse | null>(null);
+  const [activeTab, setActiveTab] = useState<RightTab>("approvals");
+  const [autoPoll, setAutoPoll] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/v1/health")
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<HealthResponse>;
-      })
-      .then(setHealth)
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Backend unreachable");
-      });
+  const loadSnapshot = useCallback(async () => {
+    try {
+      const data = await fetchSnapshot();
+      setSnapshot(data);
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to reach backend");
+    }
   }, []);
 
+  useEffect(() => {
+    void loadSnapshot();
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    if (!autoPoll) return;
+    const timer = window.setInterval(async () => {
+      try {
+        await stepTick(1);
+        await loadSnapshot();
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Auto-tick error");
+        setAutoPoll(false);
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [autoPoll, loadSnapshot]);
+
+  async function runAction(fn: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await fn();
+      await loadSnapshot();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="max-w-4xl mx-auto space-y-4">
-        <h1 className="text-2xl font-bold tracking-tight">
-          Flood Emergency &amp; Supply Chain Logistics Swarm
-        </h1>
-        <p className="text-sm text-slate-400">
-          Milestone 1 Foundation Shell — 18 Specialist Agents + 1 Central Orchestrator
-        </p>
-        <section
-          aria-live="polite"
-          className="rounded-lg border border-slate-800 bg-slate-900 p-4"
-        >
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300 mb-2">
-            Backend Health Status
-          </h2>
-          {health ? (
-            <pre className="text-xs text-emerald-300 overflow-x-auto">
-              {JSON.stringify(health, null, 2)}
-            </pre>
-          ) : (
-            <p className="text-xs text-amber-300">
-              {error ? `Offline / waiting for backend: ${error}` : "Checking backend..."}
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <header className="border-b border-slate-800 bg-slate-900/90 px-4 py-3">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight text-white">
+              RESQ-SWARM · Flood Emergency &amp; Supply Chain Command
+            </h1>
+            <p className="text-xs text-slate-400">
+              {snapshot
+                ? `${snapshot.scenario.name} (${snapshot.scenario.region_name}) · Tick ${snapshot.scenario.tick_count} · Mode: ${snapshot.scenario.llm_mode.toUpperCase()}`
+                : "Connecting to FastAPI backend..."}
             </p>
-          )}
-        </section>
-      </div>
-    </main>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => stepTick(1))}
+              className="rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Step Tick (+1)
+            </button>
+            <button
+              type="button"
+              onClick={() => setAutoPoll((v) => !v)}
+              className={`rounded border px-3 py-1.5 text-xs font-semibold ${
+                autoPoll
+                  ? "border-emerald-500 bg-emerald-950 text-emerald-200"
+                  : "border-slate-700 bg-slate-800 text-slate-200"
+              }`}
+            >
+              {autoPoll ? "Pause Auto-Run" : "Auto-Run (2s)"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => injectChaos("FLASH_FLOOD_SURGE", "SHELTER-SAIDAPET"))}
+              className="rounded border border-amber-700 bg-amber-950/70 hover:bg-amber-900 px-2.5 py-1.5 text-xs font-semibold text-amber-200"
+            >
+              Inject Flood Surge
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runAction(() => injectChaos("CLOSE_ROAD", "E10"))}
+              className="rounded border border-red-700 bg-red-950/70 hover:bg-red-900 px-2.5 py-1.5 text-xs font-semibold text-red-200"
+            >
+              Close Velachery Rd
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setAutoPoll(false);
+                void runAction(() => resetScenario("off"));
+              }}
+              className="rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {error && (
+        <div role="alert" className="bg-red-950 border-b border-red-800 px-4 py-2 text-xs text-red-200">
+          {error}
+        </div>
+      )}
+
+      {snapshot && (
+        <main className="max-w-7xl w-full mx-auto p-4 space-y-4 flex-1">
+          {/* KPI Strip */}
+          <section aria-label="Operational KPIs" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+            <div className="rounded border border-slate-800 bg-slate-900 p-2.5">
+              <div className="text-[11px] text-slate-400">Open Incidents</div>
+              <div className="text-lg font-bold">{snapshot.kpis.open_incidents}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-slate-900 p-2.5">
+              <div className="text-[11px] text-slate-400">Pending Approvals</div>
+              <div className="text-lg font-bold text-amber-300">{snapshot.kpis.pending_approvals}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-slate-900 p-2.5">
+              <div className="text-[11px] text-slate-400">Delivered</div>
+              <div className="text-lg font-bold text-emerald-300">{snapshot.kpis.delivered_dispatches}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-slate-900 p-2.5">
+              <div className="text-[11px] text-slate-400">Closed Roads</div>
+              <div className="text-lg font-bold text-red-300">{snapshot.kpis.closed_roads}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-slate-900 p-2.5">
+              <div className="text-[11px] text-slate-400">Agent Runs</div>
+              <div className="text-lg font-bold text-sky-300">{snapshot.kpis.total_agent_runs}</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-slate-900 p-2.5">
+              <div className="text-[11px] text-slate-400">Avg Duration</div>
+              <div className="text-lg font-bold">{snapshot.kpis.avg_agent_duration_ms.toFixed(1)} ms</div>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Tactical Map */}
+            <div className="lg:col-span-7 space-y-3">
+              <FloodLeafletMap
+                nodes={snapshot.nodes}
+                edges={snapshot.edges}
+                vehicles={snapshot.vehicles}
+                dispatches={snapshot.dispatches}
+              />
+            </div>
+
+            {/* Command Sidebar */}
+            <aside className="lg:col-span-5 rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-3">
+              <div role="tablist" aria-label="Command Views" className="flex gap-1 border-b border-slate-800 pb-2">
+                <button
+                  role="tab"
+                  aria-selected={activeTab === "approvals"}
+                  onClick={() => setActiveTab("approvals")}
+                  className={`rounded px-2.5 py-1 text-xs font-semibold flex items-center gap-1.5 ${
+                    activeTab === "approvals"
+                      ? "bg-sky-600 text-white"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  Approvals
+                  {snapshot.kpis.pending_approvals > 0 && (
+                    <AccessibleBadge label={String(snapshot.kpis.pending_approvals)} tone="warn" />
+                  )}
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={activeTab === "logistics"}
+                  onClick={() => setActiveTab("logistics")}
+                  className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                    activeTab === "logistics"
+                      ? "bg-sky-600 text-white"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  SOS &amp; Logistics
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={activeTab === "swarm"}
+                  onClick={() => setActiveTab("swarm")}
+                  className={`rounded px-2.5 py-1 text-xs font-semibold ${
+                    activeTab === "swarm"
+                      ? "bg-sky-600 text-white"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  Swarm ({snapshot.agents.length})
+                </button>
+              </div>
+
+              {activeTab === "approvals" && (
+                <ApprovalQueue
+                  approvals={snapshot.approvals}
+                  busy={busy}
+                  onDecide={(id, dec, note) => runAction(() => decideApproval(id, dec, note))}
+                />
+              )}
+              {activeTab === "logistics" && (
+                <DispatchInventoryPanel
+                  nodes={snapshot.nodes}
+                  incidents={snapshot.incidents}
+                  dispatches={snapshot.dispatches}
+                  inventory={snapshot.inventory}
+                  busy={busy}
+                  onIngestSos={(txt, nid) => runAction(() => ingestSos(txt, nid))}
+                />
+              )}
+              {activeTab === "swarm" && (
+                <AgentMatrixView
+                  agents={snapshot.agents}
+                  executions={snapshot.agent_executions}
+                />
+              )}
+            </aside>
+          </div>
+        </main>
+      )}
+    </div>
   );
 }
