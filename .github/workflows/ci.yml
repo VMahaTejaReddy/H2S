@@ -33,7 +33,7 @@ jobs:
       - name: Run pytest suite (offline deterministic mode)
         env:
           LLM_MODE: "off"
-        run: pytest -v
+        run: python -m pytest -v
 
   frontend-build:
     name: Frontend Typecheck & Production Build
