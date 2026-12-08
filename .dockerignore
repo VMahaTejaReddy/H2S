@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/*.db-shm
+**/*.db-wal
+frontend/dist
+docs
+*.pptx

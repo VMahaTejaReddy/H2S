@@ -6,12 +6,14 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from app.agents.governance import (
@@ -21,7 +23,7 @@ from app.agents.governance import (
 )
 from app.agents.orchestrator import SwarmOrchestratorAgent
 from app.agents.registry import build_swarm_orchestrator
-from app.config import Settings, get_settings
+from app.config import ROOT_DIR, Settings, get_settings
 from app.core.contracts import AgentMessage, MessageType
 from app.db.database import DatabaseManager
 from app.db.seed import DEFAULT_SCENARIO_ID, seed_default_scenario
@@ -527,6 +529,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snapshot["kpis"] = await audit_agent.compute_kpis(scenario_id)
         snapshot["agents"] = await _build_agent_stats(database, orchestrator, scenario_id)
         return snapshot
+
+    dist_dir = ROOT_DIR / "frontend" / "dist"
+    if dist_dir.is_dir():
+        assets_dir = dist_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount(
+                "/assets",
+                StaticFiles(directory=str(assets_dir)),
+                name="frontend_assets",
+            )
+
+        index_html = dist_dir / "index.html"
+        resolved_dist = dist_dir.resolve()
+
+        @app.get("/", include_in_schema=False)
+        async def serve_spa_root() -> FileResponse:
+            """Serve built frontend SPA index page."""
+            return FileResponse(index_html)
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def serve_spa_fallback(full_path: str) -> FileResponse:
+            """Serve static files from frontend/dist or SPA fallback for non-API routes."""
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Not found")
+            candidate = (dist_dir / full_path).resolve()
+            if (
+                full_path
+                and candidate.is_file()
+                and resolved_dist in candidate.parents
+            ):
+                return FileResponse(candidate)
+            return FileResponse(index_html)
 
     return app
 
