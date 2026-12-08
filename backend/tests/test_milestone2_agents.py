@@ -270,3 +270,82 @@ def test_cold_chain_and_gemini_fallback(tmp_path: Path) -> None:
         assert cc_res.output["violations"] == 1
 
     asyncio.run(_run())
+
+
+def test_failure_handling_and_dependency_order(tmp_path: Path) -> None:
+    """Verify BaseAgent records real FAILED status on errors and Orchestrator preserves DAG order."""
+    import pytest
+
+    cfg = _settings(tmp_path)
+    db = DatabaseManager(cfg.database_path)
+
+    async def _run() -> None:
+        await db.initialize()
+        await seed_default_scenario(db)
+        orch, _ = _wire_m2(db, cfg)
+
+        # 1. Trigger a real validation failure inside 01.SosIntakeAgent (empty raw_text)
+        sos_agent = orch.agents["01.SosIntakeAgent"]
+        with pytest.raises(ValueError, match="raw_text is required"):
+            await sos_agent.execute(
+                AgentMessage(
+                    scenario_id=DEFAULT_SCENARIO_ID,
+                    trace_id="trace-fail-01",
+                    sender="API",
+                    recipient=sos_agent.agent_id,
+                    payload={"raw_text": ""},
+                )
+            )
+
+        async with db.connect() as conn:
+            fail_row = await (
+                await conn.execute(
+                    "SELECT agent_id, status, duration_ms, error_msg FROM agent_executions WHERE trace_id = ?",
+                    ("trace-fail-01",),
+                )
+            ).fetchone()
+        assert fail_row is not None
+        assert fail_row["agent_id"] == "01.SosIntakeAgent"
+        assert fail_row["status"] == "FAILED"
+        assert float(fail_row["duration_ms"]) > 0.0
+        assert "raw_text is required" in (fail_row["error_msg"] or "")
+
+        # 2. Force a low-stock condition so SupplierDiscovery (08) & Replenishment (09) also trigger on TICK
+        async with db.transaction() as conn:
+            await conn.execute(
+                "UPDATE inventory_items SET qty_available = 2 WHERE id = 'INV-G-TRAUMA'"
+            )
+
+        tick_res = await orch.execute(
+            AgentMessage(
+                scenario_id=DEFAULT_SCENARIO_ID,
+                trace_id="trace-order-01",
+                sender="API",
+                recipient=orch.agent_id,
+                payload={"trigger": "TICK", "advance_tick": True},
+            )
+        )
+        expected_order = [
+            "02.FloodHydrologyAgent",
+            "03.RoadClosureDetectionAgent",
+            "05.EvacuationZoneAgent",
+            "04.TriageSeverityAgent",
+            "07.DemandForecastAgent",
+            "06.InventoryLedgerAgent",
+            "08.SupplierDiscoveryAgent",
+            "09.ProcurementReplenishmentAgent",
+        ]
+        assert tick_res.output["stages_executed"] == expected_order
+
+        # Verify persisted execution order in agent_executions matches dependency order
+        async with db.connect() as conn:
+            exec_rows = await (
+                await conn.execute(
+                    "SELECT agent_id FROM agent_executions WHERE trace_id = ? ORDER BY created_at ASC, rowid ASC",
+                    ("trace-order-01",),
+                )
+            ).fetchall()
+        persisted_agents = [r["agent_id"] for r in exec_rows]
+        assert persisted_agents == [*expected_order, "00.SwarmOrchestratorAgent"]
+
+    asyncio.run(_run())
